@@ -248,11 +248,10 @@ async def train_chain(
     wire_series: dict[tuple[str, str], dict[str, pd.DataFrame]] = {}
     # Every height of every installed wire is offered; one the wire never
     # filled comes back without frames and is simply not fitted.
+    every_wire = await climate_data.all_wire_frames(WIRE_SENSOR_HEIGHTS, start, end)
     for wire in await wire_ids(climate_data.require_db()):
         for measurement in WIRE_MEASUREMENTS:
-            frames = await climate_data.wire_frames(
-                wire, measurement, WIRE_SENSOR_HEIGHTS, start, end
-            )
+            frames = every_wire.get((wire, measurement))
             if frames:
                 wire_series[(wire, measurement)] = frames
 

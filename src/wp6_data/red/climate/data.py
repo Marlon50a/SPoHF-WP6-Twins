@@ -12,6 +12,7 @@ metadata and config edit, not a code edit.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -108,18 +109,47 @@ async def wire_frames(
     Only the ``heights`` asked for that hold readings are returned, so a height
     the wire never filled is absent rather than an empty frame.
     """
+    df = await load_wire_readings(start=start, end=end)
+    return split_wire_frames(df, heights).get((wire, measurement), {})
+
+
+async def all_wire_frames(
+    heights: list[int],
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> dict[tuple[str, str], dict[str, pd.DataFrame]]:
+    """Every wire's readings for every measurement, from one fetch.
+
+    The refit wants all of them, and the fetch spans its whole training window:
+    one call per wire and measurement re-read and re-unpivoted the same rows
+    each time, enough to keep the event loop from answering the liveness probe.
+    The split runs in a thread for the same reason.
+    """
+    df = await load_wire_readings(start=start, end=end)
+    return await asyncio.to_thread(split_wire_frames, df, heights)
+
+
+def split_wire_frames(
+    df: pd.DataFrame, heights: list[int],
+) -> dict[tuple[str, str], dict[str, pd.DataFrame]]:
+    """Tidy wire readings keyed ``(wire, measurement)``, then ``h1``..``h5``.
+
+    Only the ``heights`` asked for that hold readings are returned, so a height
+    the wire never filled is absent rather than an empty frame.
+    """
     from wp6_data.red.db import wire_physical_id
 
-    df = await load_wire_readings(start=start, end=end)
     if df.empty:
         return {}
-
-    scoped = df[
-        (df["device"].map(wire_physical_id) == wire)
-        & (df["measurement"] == measurement)
-        & (df["height"].isin(heights))
-    ]
-    return {
-        f"h{height}": group[["time", "value"]].sort_values("time").reset_index(drop=True)
-        for height, group in scoped.groupby("height")
-    }
+    df = df[df["height"].isin(heights)]
+    # Mapped per distinct device, not per row: there are a handful of the one
+    # and millions of the other.
+    wires = df["device"].map({d: wire_physical_id(d) for d in df["device"].unique()})
+    frames: dict[tuple[str, str], dict[str, pd.DataFrame]] = {}
+    for (wire, measurement, height), group in df.groupby(
+        [wires, df["measurement"], df["height"]], sort=True,
+    ):
+        frames.setdefault((wire, measurement), {})[f"h{height}"] = (
+            group[["time", "value"]].sort_values("time").reset_index(drop=True)
+        )
+    return frames

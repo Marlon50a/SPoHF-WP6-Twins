@@ -725,7 +725,11 @@ class MySQLConnection:
             await cursor.execute(query, params)
             rows = list(reversed(await cursor.fetchall()))
 
-        return wire_readings_frame(unpivot_wire_rows(rows))
+        # In a thread: unpivoting a long window is seconds of pure Python, and on
+        # the event loop it stalls every request, the liveness probe's included.
+        return await asyncio.to_thread(
+            lambda: wire_readings_frame(unpivot_wire_rows(rows)),
+        )
 
     @_retry_on_disconnect()
     async def get_wire_rows(self, physical_device_id: str) -> list[dict[str, Any]]:
