@@ -1,6 +1,7 @@
 """WP6 Red Dashboard - MySQL-backed sensor visualization with DLI analysis."""
 
 import asyncio
+import contextlib
 import time
 from pathlib import Path
 
@@ -45,6 +46,8 @@ log = structlog.get_logger()
 _bootstrap_task: asyncio.Task | None = None
 _climate_bootstrap_task: asyncio.Task | None = None
 _retrain_task: asyncio.Task | None = None
+# /energy's frames, kept loaded in the background (see `energy.keep_fresh`).
+_energy_task: asyncio.Task | None = None
 
 
 async def _train_dli_model_if_missing() -> None:
@@ -179,9 +182,10 @@ async def _startup() -> None:
     # artifact, so these are no-ops on an ordinary deploy. Still backgrounded:
     # a first install, or a MODEL_VERSION bump, does a full cold fit, and a slow
     # one must not delay readiness — mirrors blue's soil-forecast bootstrap.
-    global _bootstrap_task, _climate_bootstrap_task, _retrain_task
+    global _bootstrap_task, _climate_bootstrap_task, _retrain_task, _energy_task
     _bootstrap_task = asyncio.create_task(_train_dli_model_if_missing())
     _climate_bootstrap_task = asyncio.create_task(_train_climate_model_if_missing())
+    _energy_task = asyncio.create_task(energy.keep_fresh())
 
     # Models persist across deploys now, so a schedule is what keeps them
     # current. Unset means no schedule, which is what a dev machine wants.
@@ -193,6 +197,11 @@ async def _startup() -> None:
 
 
 async def _shutdown() -> None:
+    # Before the pool closes, so a refresh in flight is cancelled, not failed.
+    if _energy_task:
+        _energy_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await _energy_task
     if deps.db:
         await deps.db.close()
     await close_pool()

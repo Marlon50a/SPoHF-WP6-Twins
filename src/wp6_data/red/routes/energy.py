@@ -8,6 +8,10 @@ counted exactly as on /dli/lamps; the heating is the relative heat-output index
 of ``red.heating``, because LetsGrow has no gas meter.
 """
 
+import asyncio
+import time
+from typing import NamedTuple
+
 import pandas as pd
 import structlog
 from fastapi import APIRouter, Depends
@@ -45,16 +49,76 @@ async def _daily_heat_index() -> pd.DataFrame:
     return daily_heat_output(hourly)
 
 
-async def _load(title: str, load) -> tuple[pd.DataFrame | None, str]:
+class _Loaded(NamedTuple):
+    daily: pd.DataFrame | None
+    note: str
+    failed: bool = False
+
+
+async def _load(title: str, load) -> _Loaded:
     """A source's daily frame, or ``None`` and why; a failure stays with its source."""
     try:
         daily = await load()
     except Exception as e:  # noqa: BLE001 - one source down must not blank the page
         log.warning("energy_source_unavailable", source=title, error=str(e))
-        return None, f"<p>{title}: could not load ({e}).</p>"
+        return _Loaded(None, f"<p>{title}: could not load ({e}).</p>", failed=True)
     if daily.empty:
-        return None, f"<p>{title}: no complete days yet.</p>"
-    return daily, ""
+        return _Loaded(None, f"<p>{title}: no complete days yet.</p>")
+    return _Loaded(daily, "")
+
+
+# The page reads every day LetsGrow has, and `readings` keeps each tag's rows
+# scattered one or two to a page among the others', so a cold read of one tag's
+# history touches most of the table: on prod that ran past the ingress timeout.
+# So the frames are loaded in the background — at startup, then on a clock —
+# and a visit serves the latest. LetsGrow delivers a day or more late anyway,
+# so a refresh that is hours old shows the same complete days.
+_REFRESH_SECONDS = 6 * 3600
+# A source that failed is retried sooner than the clock would.
+_RETRY_SECONDS = 5 * 60
+
+_SOURCES = (("Lamp-hours", _daily_lamp_hours), ("Heat output", _daily_heat_index))
+_latest: dict[str, _Loaded] = {}
+# One load at a time: a visit before the first load waits for it, not a second.
+_lock = asyncio.Lock()
+
+
+async def _refresh_locked() -> bool:
+    ok = True
+    for title, loader in _SOURCES:
+        loaded = await _load(title, loader)
+        ok &= not loaded.failed
+        previous = _latest.get(title)
+        if loaded.failed and previous is not None and previous.daily is not None:
+            continue  # a hiccup costs freshness, not the chart
+        _latest[title] = loaded
+    return ok
+
+
+async def _refresh() -> bool:
+    """Reload every source; ``True`` when none failed."""
+    async with _lock:
+        return await _refresh_locked()
+
+
+async def _current() -> dict[str, _Loaded]:
+    """The latest frames, loading them first only if nothing has loaded yet."""
+    if not _latest:
+        async with _lock:
+            if not _latest:
+                await _refresh_locked()
+    return _latest
+
+
+async def keep_fresh() -> None:
+    """Load the page's frames now and then on a clock; never returns."""
+    while True:
+        started = time.monotonic()
+        ok = await _refresh()
+        log.info(
+            "energy_refreshed", ok=ok, seconds=round(time.monotonic() - started, 1),
+        )
+        await asyncio.sleep(_REFRESH_SECONDS if ok else _RETRY_SECONDS)
 
 
 # Plotly sizes a chart when it is drawn, and a chart inside a closed <details>
@@ -80,8 +144,9 @@ async def energy() -> str:
         return render_page(PAGE_TITLE, "<h1>Database not connected</h1>")
 
     heating = deps.heat_output
-    lamps, lamps_note = await _load("Lamp-hours", _daily_lamp_hours)
-    heat, heat_note = await _load("Heat output", _daily_heat_index)
+    latest = await _current()
+    lamps, lamps_note, _ = latest["Lamp-hours"]
+    heat, heat_note, _ = latest["Heat output"]
 
     sources = [
         (lamps, "lamp_hours", "Lamp-hours", "h"),
