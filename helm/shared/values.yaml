@@ -86,6 +86,12 @@ alerting:
   # so the stock KubeJobFailed is dropped for these Jobs; Wp6SyncFailing and
   # the freshness states judge the sync instead. Matched against job_name.
   quietJobFailures: "wp6-data-sync-.*"
+  # Sync endpoints whose data is expected to stop: no Stale/Outage/Failing
+  # alerts for them (the /status page still shows their state). They share the
+  # datalake with the endpoints still alerting, so a datalake fault still pages.
+  # yookr-data: blue's soil sensors were removed from the field. Matched against
+  # the metrics' `endpoint` label; empty mutes nothing.
+  quietSyncEndpoints: "yookr-data"
   rules:
     # A workload with zero ready replicas. Dashboards roll out surge-first, so a
     # deploy never reaches zero: this only fires on a real outage.

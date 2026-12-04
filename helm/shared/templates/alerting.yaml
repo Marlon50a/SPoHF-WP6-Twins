@@ -1,6 +1,8 @@
 {{- if .Values.alerting.enabled }}
 {{- $r := .Values.alerting.rules }}
 {{- $ns := .Release.Namespace }}
+{{- $quietSync := "" }}
+{{- with .Values.alerting.quietSyncEndpoints }}{{ $quietSync = printf ",endpoint!~%q" . }}{{ end }}
 # Scrapes /metrics on every dashboard Service (sync health per twin). Replaces
 # the static `wp6-blue` scrape job that used to live in the platform's
 # Prometheus values.
@@ -72,7 +74,7 @@ spec:
     - name: wp6-data-sync
       rules:
         - alert: Wp6SyncOutage
-          expr: wp6_sync_state{state="outage"} == 1
+          expr: wp6_sync_state{state="outage"{{ $quietSync }}} == 1
           for: {{ $r.syncOutageFor }}
           labels:
             severity: critical
@@ -81,7 +83,7 @@ spec:
             summary: {{`"{{ $labels.twin }}/{{ $labels.endpoint }}: likely upstream outage"`}}
             description: "Sync runs succeed but the data lags past the endpoint's outage budget (the /status page's 'Likely outage'): the upstream feed has stopped delivering."
         - alert: Wp6SyncStale
-          expr: wp6_sync_state{state="stale"} == 1
+          expr: wp6_sync_state{state="stale"{{ $quietSync }}} == 1
           for: {{ $r.syncStaleFor }}
           labels:
             severity: warning
@@ -90,7 +92,7 @@ spec:
             summary: {{`"{{ $labels.twin }}/{{ $labels.endpoint }}: data is stale"`}}
             description: "Data lags past the endpoint's stale budget (the /status page's 'Data stale'). Escalates to Wp6SyncOutage past the outage budget."
         - alert: Wp6SyncFailing
-          expr: wp6_sync_consecutive_failures{source_type="synced"} >= {{ $r.syncFailingRuns }}
+          expr: wp6_sync_consecutive_failures{source_type="synced"{{ $quietSync }}} >= {{ $r.syncFailingRuns }}
           labels:
             severity: critical
             namespace: {{ $ns }}
