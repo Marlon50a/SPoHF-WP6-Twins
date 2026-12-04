@@ -33,7 +33,7 @@ tsdbBootstrap:
 # the export job wrote to disk while the dashboard read an empty bucket.
 objectStore:
   bucket: ""  # REQUIRED, e.g. "spohf"
-  endpointUrl: ""  # REQUIRED, e.g. "https://buckets.educloud.fontysict.nl:4477"
+  endpointUrl: ""  # REQUIRED, e.g. "https://buckets.educloud.fontysict.nl"
   region: "us-east-1"  # the store ignores it; botocore refuses to sign without one
   # Override the CA bundle botocore verifies against. Empty falls back to
   # certifi, which carries the HARICA 2021 root the store's chain needs.
