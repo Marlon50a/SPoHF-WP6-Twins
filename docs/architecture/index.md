@@ -749,8 +749,9 @@ images come from `harbor.inf.fontysvenlo.dev`.
   Fontys EduCloud S3 bucket `spohf` (exports, models, uploads).
 - **TimescaleDB.** One in-cluster StatefulSet, shared by both twins, with a
   `wp6_blue` and a `wp6_red` database. Its data volume is the only PVC left. A
-  Helm pre-install/pre-upgrade hook Job per twin provisions that twin's role and
-  database.
+  Job per twin provisions that twin's role and database. It is a plain Job in
+  an early sync wave, named by a hash of its spec, not a Helm hook: hooks
+  wedged ArgoCD's sync (issue 062).
 - **Rollouts.** The dashboards mount no volumes, so they use `RollingUpdate`
   (`maxUnavailable: 0`, plus a short `preStop` sleep) and a deploy no longer
   causes an outage.

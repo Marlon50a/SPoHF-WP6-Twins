@@ -7,7 +7,7 @@ image:
   pullPolicy: Always
   tag: "latest"
 
-# Per-twin database bootstrap (Helm hook Jobs, see templates/_tsdb-bootstrap.tpl).
+# Per-twin database bootstrap (plain Jobs in an early sync wave, see templates/_tsdb-bootstrap.tpl).
 # The TimescaleDB *instance* is owned by the shared chart (helm/shared); each twin
 # owns the *database* it writes to — red: wp6_red, blue: wp6_blue. One instance, so
 # host/port/image are configured once here rather than per twin.
