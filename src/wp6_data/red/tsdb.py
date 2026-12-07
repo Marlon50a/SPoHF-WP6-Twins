@@ -21,10 +21,12 @@ import structlog
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from wp6_data.config import Settings
-from wp6_data.db.queries import backfill_sensor_summary_gap
+from wp6_data.db.queries import (
+    RAW_READING_COLUMNS,
+    backfill_sensor_summary_gap,
+    fetch_readings,
+)
 from wp6_data.db.schema import MANUAL_UPLOADS_SQL, ensure_aggregates
-from wp6_data.shared.aggregation import CHART_AGG_FUNCS
 
 logger = structlog.get_logger()
 
@@ -126,7 +128,7 @@ async def ensure_schema_red(pool: AsyncConnectionPool) -> None:
     logger.info("red_tsdb_schema_ensured")
 
 
-_EMPTY_READINGS = pd.DataFrame(columns=["device", "sensor", "time", "value"])
+_EMPTY_READINGS = pd.DataFrame(columns=RAW_READING_COLUMNS)
 
 
 async def fetch_data_tsdb(
@@ -141,77 +143,19 @@ async def fetch_data_tsdb(
 ) -> pd.DataFrame:
     """Fetch readings from the red TSDB `readings` table.
 
-    Returns a DataFrame with columns ``device, sensor, time, value`` (plus
-    ``count`` when ``bucket`` + ``agg`` push aggregation into a ``time_bucket``
-    GROUP BY; see :func:`wp6_data.shared.aggregation.bucket_and_aggregate`).
+    No sensor tags means no readings, not every reading: red's callers always
+    name what they want. See :func:`wp6_data.db.queries.fetch_readings` for the
+    raw/bucketed shapes.
     """
     from wp6_data.db.pool import get_pool
 
     if not sensor_tags:
         return _EMPTY_READINGS.copy()
-
-    conditions = ["sensor_tag = ANY(%(tags)s)"]
-    params: dict[str, Any] = {"tags": sensor_tags}
-    if device_names:
-        conditions.append("device_name = ANY(%(devices)s)")
-        params["devices"] = device_names
-    if start:
-        conditions.append("time >= %(start)s")
-        params["start"] = start
-    if end:
-        conditions.append("time <= %(end)s")
-        params["end"] = end
-    params["limit"] = limit
-
-    where = " AND ".join(conditions)
-    columns = ["device", "sensor", "time", "value"]
-
-    if bucket is not None and agg is not None:
-        if agg not in CHART_AGG_FUNCS:
-            raise ValueError(f"Unknown aggregation {agg!r}")
-        params["bucket"] = bucket
-        params["tz"] = Settings().display_timezone
-        # GROUP BY / ORDER BY the real columns + the time_bucket expression,
-        # NOT the `AS time` alias: it collides with readings.time, and
-        # Postgres resolves that ambiguity differently in GROUP BY (input
-        # column) vs ORDER BY (output alias), which silently defeats the
-        # bucketing and disorders ties.
-        query = f"""
-            SELECT device_name AS device, sensor_tag AS sensor,
-                   time_bucket(%(bucket)s, time, %(tz)s) AS time,
-                   {agg}(value) AS value,
-                   min(value) AS value_min,
-                   max(value) AS value_max,
-                   count(value) AS count
-            FROM readings
-            WHERE {where}
-            GROUP BY device_name, sensor_tag, time_bucket(%(bucket)s, time, %(tz)s)
-            ORDER BY time_bucket(%(bucket)s, time, %(tz)s)
-            LIMIT %(limit)s
-        """
-        columns = ["device", "sensor", "time", "value", "value_min", "value_max", "count"]
-    else:
-        query = f"""
-            SELECT device_name AS device, sensor_tag AS sensor, time, value
-            FROM readings
-            WHERE {where}
-            ORDER BY time
-            LIMIT %(limit)s
-        """
-
-    pool = get_pool()
-    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        await cur.execute(query, params)
-        records = await cur.fetchall()
-
-    if not records:
-        return pd.DataFrame(columns=columns)
-    df = pd.DataFrame(records)
-    df["time"] = pd.to_datetime(df["time"], utc=True)
-    for col in ("value", "value_min", "value_max"):
-        if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-    return df.sort_values("time")
+    return await fetch_readings(
+        get_pool(),
+        sensor_tags=sensor_tags, device_names=device_names,
+        start=start, end=end, limit=limit, bucket=bucket, agg=agg,
+    )
 
 
 async def fetch_sensors_from_cagg(

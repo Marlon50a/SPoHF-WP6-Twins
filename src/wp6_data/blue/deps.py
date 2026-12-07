@@ -14,7 +14,7 @@ from psycopg.rows import dict_row
 
 from wp6_data.config import ObjectStoreSettings, Settings
 from wp6_data.db import close_pool, get_pool, init_pool
-from wp6_data.shared.aggregation import CHART_AGG_FUNCS
+from wp6_data.db.queries import fetch_readings
 from wp6_data.shared.blob import make_store
 from wp6_data.shared.metadata import MetadataRegistry
 
@@ -73,85 +73,14 @@ async def fetch_data(
 ) -> pd.DataFrame:
     """Fetch sensor readings from TimescaleDB.
 
-    With ``bucket`` + ``agg`` set, aggregation is pushed into a
-    ``time_bucket`` GROUP BY so the row ``limit`` caps bucketed rows, not raw
-    readings — see :func:`wp6_data.shared.aggregation.bucket_and_aggregate`
-    for the contract the fallback backends mirror.
+    Blue applies no source filter: every row, manual included, is visible.
+    See :func:`wp6_data.db.queries.fetch_readings` for the raw/bucketed shapes.
     """
-    pool = get_pool()
-    params: dict[str, Any] = {}
-
-    conditions: list[str] = []
-    if sensor_tags:
-        conditions.append("sensor_tag = ANY(%(tags)s)")
-        params["tags"] = sensor_tags
-    if device_names:
-        conditions.append("device_name = ANY(%(devices)s)")
-        params["devices"] = device_names
-    if start:
-        conditions.append("time >= %(start)s")
-        params["start"] = start
-    if end:
-        conditions.append("time <= %(end)s")
-        params["end"] = end
-
-    # No source filter remains, so an unconstrained fetch has no conditions at all.
-    where = " AND ".join(conditions) if conditions else "TRUE"
-    params["limit"] = limit
-    columns = ["device", "sensor", "time", "value"]
-
-    if bucket is not None and agg is not None:
-        if agg not in CHART_AGG_FUNCS:
-            raise ValueError(f"Unknown aggregation {agg!r}")
-        params["bucket"] = bucket
-        params["tz"] = Settings().display_timezone
-        # avg/min/max/sum are valid PG aggregate names — agg is whitelisted.
-        # GROUP BY / ORDER BY the real columns + the time_bucket expression,
-        # NOT the `AS time` alias: it collides with readings.time, and
-        # Postgres resolves that ambiguity differently in GROUP BY (input
-        # column) vs ORDER BY (output alias), which silently defeats the
-        # bucketing and disorders ties.
-        query = f"""
-            SELECT device_name AS device, sensor_tag AS sensor,
-                   time_bucket(%(bucket)s, time, %(tz)s) AS time,
-                   {agg}(value) AS value,
-                   min(value) AS value_min,
-                   max(value) AS value_max,
-                   count(value) AS count
-            FROM readings
-            WHERE {where}
-            GROUP BY device_name, sensor_tag, time_bucket(%(bucket)s, time, %(tz)s)
-            ORDER BY time_bucket(%(bucket)s, time, %(tz)s)
-            LIMIT %(limit)s
-        """
-        columns = [
-            "device", "sensor", "time", "value",
-            "value_min", "value_max", "count",
-        ]
-    else:
-        query = f"""
-            SELECT device_name AS device, sensor_tag AS sensor,
-                   time, value
-            FROM readings
-            WHERE {where}
-            ORDER BY time
-            LIMIT %(limit)s
-        """
-
-    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
-        await cur.execute(query, params)
-        records = await cur.fetchall()
-
-    if not records:
-        return pd.DataFrame(columns=columns)
-    df = pd.DataFrame(records)
-    if not df.empty:
-        df["time"] = pd.to_datetime(df["time"], utc=True)
-        for col in ("value", "value_min", "value_max"):
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-        df = df.sort_values("time")
-    return df
+    return await fetch_readings(
+        get_pool(),
+        sensor_tags=sensor_tags, device_names=device_names,
+        start=start, end=end, limit=limit, bucket=bucket, agg=agg,
+    )
 
 
 async def _fetch_sensors_from_cagg() -> list[dict[str, Any]]:

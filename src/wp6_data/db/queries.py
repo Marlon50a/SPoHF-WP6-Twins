@@ -1,13 +1,17 @@
 """SQL queries for TimescaleDB operations."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
+import pandas as pd
 import structlog
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
+from wp6_data.config import Settings
 from wp6_data.db.schema import SYNC_HISTORY_RETENTION
+from wp6_data.shared.aggregation import BUCKETED_COLUMNS, CHART_AGG_FUNCS
 
 logger = structlog.get_logger()
 
@@ -319,3 +323,93 @@ async def refresh_sensor_summary_recent(pool: Any) -> None:
         finally:
             await conn.set_autocommit(False)
     logger.info("sensors_daily_summary_refreshed", scope="last_2d")
+
+
+RAW_READING_COLUMNS = ["device", "sensor", "time", "value"]
+
+
+async def fetch_readings(
+    pool: AsyncConnectionPool,
+    *,
+    sensor_tags: list[str] | None = None,
+    device_names: list[str] | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    limit: int = 500_000,
+    bucket: timedelta | None = None,
+    agg: str | None = None,
+) -> pd.DataFrame:
+    """Readings from a twin's ``readings`` hypertable, raw or bucketed.
+
+    Raw: columns ``device, sensor, time, value``. With ``bucket`` + ``agg``,
+    aggregation is pushed into a ``time_bucket`` GROUP BY so ``limit`` caps
+    bucketed rows rather than raw readings, and the frame has
+    ``BUCKETED_COLUMNS``. This is the SQL leg of the contract
+    :func:`wp6_data.shared.aggregation.bucket_and_aggregate` documents; the
+    pandas fallback there must produce the same shape.
+
+    An empty filter list fetches everything up to ``limit``.
+    """
+    conditions: list[str] = []
+    params: dict[str, Any] = {"limit": limit}
+    if sensor_tags:
+        conditions.append("sensor_tag = ANY(%(tags)s)")
+        params["tags"] = sensor_tags
+    if device_names:
+        conditions.append("device_name = ANY(%(devices)s)")
+        params["devices"] = device_names
+    if start:
+        conditions.append("time >= %(start)s")
+        params["start"] = start
+    if end:
+        conditions.append("time <= %(end)s")
+        params["end"] = end
+    where = " AND ".join(conditions) or "TRUE"
+
+    if bucket is not None and agg is not None:
+        if agg not in CHART_AGG_FUNCS:
+            raise ValueError(f"Unknown aggregation {agg!r}")
+        params["bucket"] = bucket
+        params["tz"] = Settings().display_timezone
+        columns = BUCKETED_COLUMNS
+        # agg is whitelisted above, and avg/min/max/sum are valid PG aggregates.
+        # GROUP BY / ORDER BY the real columns + the time_bucket expression,
+        # NOT the `AS time` alias: it collides with readings.time, and
+        # Postgres resolves that ambiguity differently in GROUP BY (input
+        # column) vs ORDER BY (output alias), which silently defeats the
+        # bucketing and disorders ties.
+        query = f"""
+            SELECT device_name AS device, sensor_tag AS sensor,
+                   time_bucket(%(bucket)s, time, %(tz)s) AS time,
+                   {agg}(value) AS value,
+                   min(value) AS value_min,
+                   max(value) AS value_max,
+                   count(value) AS count
+            FROM readings
+            WHERE {where}
+            GROUP BY device_name, sensor_tag, time_bucket(%(bucket)s, time, %(tz)s)
+            ORDER BY time_bucket(%(bucket)s, time, %(tz)s)
+            LIMIT %(limit)s
+        """
+    else:
+        columns = RAW_READING_COLUMNS
+        query = f"""
+            SELECT device_name AS device, sensor_tag AS sensor, time, value
+            FROM readings
+            WHERE {where}
+            ORDER BY time
+            LIMIT %(limit)s
+        """
+
+    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, params)
+        records = await cur.fetchall()
+
+    if not records:
+        return pd.DataFrame(columns=columns)
+    df = pd.DataFrame(records)
+    df["time"] = pd.to_datetime(df["time"], utc=True)
+    for col in ("value", "value_min", "value_max"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df.sort_values("time")
