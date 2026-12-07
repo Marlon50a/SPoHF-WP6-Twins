@@ -119,6 +119,10 @@ class MetadataRegistry:
                 return self._meta.devices[pattern]
         return None
 
+    def is_declared(self, device_key: str) -> bool:
+        """Whether the YAML declares this device, exactly or by a wildcard key."""
+        return self._resolve(device_key) is not None
+
     def device(self, device_key: str) -> DeviceMetadata:
         """Return metadata for a device, or empty defaults if not enriched."""
         return self._resolve(device_key) or DeviceMetadata()

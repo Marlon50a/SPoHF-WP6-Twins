@@ -16,6 +16,7 @@ from wp6_data.shared import (
     render_page,
 )
 from wp6_data.shared.auth import verify_session_user
+from wp6_data.shared.declared import DeclaredDevicesOnly
 from wp6_data.shared.routes.deps import get_provider, get_twin_config
 from wp6_data.shared.templates.components import _format_timestamp_cell
 from wp6_data.shared.twin import SensorDataProvider, TwinConfig
@@ -80,6 +81,7 @@ _SPARK_TICKS = "▁▂▃▄▅▆▇█"
 COVERAGE_CSS = """
     .uptime-grid { display: flex; flex-direction: column; gap: 0; overflow-x: auto; }
     .uptime-grid details { margin: 0; }
+    .undeclared-devices { margin-top: 1rem; font-size: 0.85rem; }
     .uptime-grid summary { cursor: pointer; list-style: none; }
     .uptime-grid details[open] > summary { margin-bottom: 0; }
     .uptime-grid summary::-webkit-details-marker { display: none; }
@@ -362,10 +364,40 @@ def _coverage_section(
     return summary + grid_html + _coverage_legend(mode)
 
 
+async def _undeclared_note(provider: SensorDataProvider) -> str:
+    """Name the devices a :class:`DeclaredDevicesOnly` provider is hiding.
+
+    Hidden devices are listed rather than dropped in silence: a device that
+    starts reporting upstream before anyone configures it must show up here.
+    """
+    if not isinstance(provider, DeclaredDevicesOnly):
+        return ""
+    undeclared = await provider.undeclared_devices()
+    if not undeclared:
+        return ""
+    items = "".join(
+        f"<li><code>{html.escape(device)}</code>: "
+        f"{html.escape(', '.join(sensors))}</li>"
+        for device, sensors in undeclared.items()
+    )
+    count = len(undeclared)
+    noun = "device has" if count == 1 else "devices have"
+    return (
+        f'<details class="undeclared-devices"><summary>{count} {noun} data but '
+        "no configuration, so the dashboard hides them</summary>"
+        f"<ul>{items}</ul></details>"
+    )
+
+
 async def _build_coverage_html(provider: SensorDataProvider) -> str:
     """Build the coverage timeline, split into automated-sensor and manual
     sections when the provider tags any record ``manual`` (else a single grid,
-    unchanged — e.g. twins with no manual sources)."""
+    unchanged — e.g. twins with no manual sources), followed by a note naming
+    any devices hidden for lack of configuration."""
+    return await _coverage_grids_html(provider) + await _undeclared_note(provider)
+
+
+async def _coverage_grids_html(provider: SensorDataProvider) -> str:
     records = await provider.fetch_daily_coverage()
     if not records:
         return "<p>No coverage data available.</p>"

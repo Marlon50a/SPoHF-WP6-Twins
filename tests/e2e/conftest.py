@@ -20,13 +20,16 @@ os.environ.setdefault("WP6_S3_SECRET_ACCESS_KEY", "wp6devsecret")
 import asyncio  # noqa: E402
 
 import psycopg  # noqa: E402
+import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
 from psycopg_pool import AsyncConnectionPool  # noqa: E402
 
 from wp6_data.blue.tsdb import ensure_schema_blue  # noqa: E402
 from wp6_data.config import ObjectStoreSettings  # noqa: E402
+from wp6_data.shared import sensor_summary  # noqa: E402
 from wp6_data.shared.blob import S3BlobStore  # noqa: E402
+from wp6_data.shared.metadata import MetadataRegistry  # noqa: E402
 
 # e2e gets its own two databases, not the ones `.env` points the dashboards at.
 #
@@ -219,6 +222,40 @@ async def _delete_e2e_data(conn) -> None:
             {"prefix": f"{E2E_PREFIX}%"},
         )
     await conn.commit()
+
+
+#: e2e devices under this prefix stay undeclared, to test that they are hidden.
+E2E_UNDECLARED_PREFIX = f"{E2E_PREFIX}undeclared-"
+
+
+@pytest.fixture(autouse=True)
+def declare_e2e_devices(monkeypatch):
+    """Count the suite's synthetic devices as declared in every twin's metadata.
+
+    Blue shows only declared devices (``shared/declared.py``); the e2e devices
+    exist only for the run, so they cannot live in the real metadata. Devices
+    under ``E2E_UNDECLARED_PREFIX`` are left undeclared.
+    """
+    is_declared = MetadataRegistry.is_declared
+
+    def declared(self, device_key: str) -> bool:
+        if device_key.startswith(E2E_UNDECLARED_PREFIX):
+            return False
+        return device_key.startswith(E2E_PREFIX) or is_declared(self, device_key)
+
+    monkeypatch.setattr(MetadataRegistry, "is_declared", declared)
+
+
+@pytest.fixture(autouse=True)
+def fresh_sensor_summary():
+    """Start every test with an empty sensor-list cache.
+
+    The cache lives for minutes and is process-wide, while every test seeds its
+    own rows: a list cached by an earlier test would hide this test's devices.
+    """
+    sensor_summary.invalidate()
+    yield
+    sensor_summary.invalidate()
 
 
 @pytest_asyncio.fixture(autouse=True)

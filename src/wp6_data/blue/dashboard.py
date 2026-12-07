@@ -19,6 +19,7 @@ from wp6_data.blue.routes.monitor import soil_forecast
 from wp6_data.config import Settings
 from wp6_data.shared import render_card
 from wp6_data.shared.app_factory import create_app
+from wp6_data.shared.declared import DeclaredDevicesOnly
 from wp6_data.shared.object_store_health import (
     status_card as object_store_status_card,
 )
@@ -112,12 +113,14 @@ config = TwinConfig(
     twin_id="blue",
     title="SPoHF Blue Digital Twin",
     # One automated source. The shared layer renders a static "SPoHF Datalake"
-    # badge from this label; there is no toggle.
+    # badge from this label; there is no toggle. The relay also carries devices
+    # blue never declared (test rigs, a forecast feed, a raw IMEI; issue 031):
+    # only declared devices are shown, and /status names the rest.
     data_sources=[
         DataSource(
             key="spohf-datalake",
             label="SPoHF Datalake",
-            provider=BlueSensorProvider(),
+            provider=DeclaredDevicesOnly(BlueSensorProvider(), deps.metadata),
         ),
     ],
     metadata=deps.metadata,

@@ -1,5 +1,6 @@
 """Tests for device/sensor metadata registry."""
 
+import csv
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,8 @@ from wp6_data.shared.metadata import (
 
 BLUE_YAML = Path(__file__).parent.parent / "src" / "wp6_data" / "blue" / "metadata.yaml"
 RED_YAML = Path(__file__).parent.parent / "src" / "wp6_data" / "red" / "metadata.yaml"
+#: The relay's own device list for blue, with device names exactly as it sends them.
+SENSOR_OVERVIEW_CSV = BLUE_YAML.parent / "sensor_overview_SPoHF.csv"
 
 
 def test_blue_metadata_loads() -> None:
@@ -216,6 +219,29 @@ def test_wildcard_device_supplies_sensor_intention(tmp_path: Path) -> None:
     meta = registry.sensor("shoot_length", "Org1 / plant 7")
     assert meta.unit == "cm"  # from defaults
     assert meta.intention == "Cane length"  # from the matched wildcard device
+
+
+def test_is_declared_matches_exact_and_wildcard_keys(tmp_path: Path) -> None:
+    registry = _registry_from_yaml(
+        tmp_path,
+        'devices:\n  "Org1 / plant *":\n    position: Org1\n  exact:\n    position: A\n',
+    )
+    assert registry.is_declared("exact")
+    assert registry.is_declared("Org1 / plant 3")
+    assert not registry.is_declared("Natte bol")
+
+
+def test_every_blue_automated_device_is_declared() -> None:
+    """The relay's device names, verbatim, all resolve in blue's metadata.
+
+    Blue hides undeclared devices (issue 031), so a name that misses its entry
+    (as `366F`'s trailing space did) would vanish from the dashboard.
+    """
+    with SENSOR_OVERVIEW_CSV.open(encoding="utf-8") as f:
+        devices = {row["device_name"] for row in csv.DictReader(f)}
+    registry = MetadataRegistry(BLUE_YAML)
+    assert devices
+    assert [d for d in sorted(devices) if not registry.is_declared(d)] == []
 
 
 class TestSensorAgg:

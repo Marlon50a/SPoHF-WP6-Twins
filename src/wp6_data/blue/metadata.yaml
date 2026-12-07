@@ -247,9 +247,13 @@ devices:
       humidity:
         intention: "Air humidity, lower canopy"
 
-  "366F | LT + LV | Rij 1 Boven | 6":
+  # The trailing space is part of the device name as the relay sends it (see
+  # sensor_overview_SPoHF.csv); without it this entry never matched. The
+  # sensor stopped reporting on 2025-07-21.
+  "366F | LT + LV | Rij 1 Boven | 6 ":
     position: "Org1"
     type: "Climate sensor"
+    description: "Retired: no readings since 2025-07-21"
     sensors:
       temperature:
         intention: "Air temperature, upper canopy"
@@ -387,3 +391,23 @@ devices:
     position: "Mix_E"
     type: "Blueberry plant (manual, pooled)"
     source: "long_data"
+
+  # Manual source: the fertigation events CSV names four treatments by its own
+  # codes; `position` points each at the canonical treatment (treatments.py).
+  # Its other codes (Ca, K, Org1, Org2, Std) are canonical and declared above.
+  "Ca1":
+    position: "V_CA"
+    type: "Fertigation treatment (manual)"
+    source: "fertigation_events"
+  "Ca3":
+    position: "V_CA_G_BrPK"
+    type: "Fertigation treatment (manual)"
+    source: "fertigation_events"
+  "K1":
+    position: "G_K"
+    type: "Fertigation treatment (manual)"
+    source: "fertigation_events"
+  "K3":
+    position: "V_K_G_CaBrP"
+    type: "Fertigation treatment (manual)"
+    source: "fertigation_events"
