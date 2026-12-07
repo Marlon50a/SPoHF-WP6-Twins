@@ -22,7 +22,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from wp6_data.config import Settings
-from wp6_data.db.queries import refresh_sensor_summary
+from wp6_data.db.queries import backfill_sensor_summary_gap
 from wp6_data.db.schema import MANUAL_UPLOADS_SQL, ensure_aggregates
 from wp6_data.shared.aggregation import CHART_AGG_FUNCS
 
@@ -112,26 +112,16 @@ async def ensure_schema_red(pool: AsyncConnectionPool) -> None:
     The cagg is created WITH NO DATA and its background policy only covers the
     last 7 days, so on first run against a DB that already has readings (e.g.
     historical Sijia uploads) it holds nothing for those older days. Coverage is
-    read from the cagg, so materialise it whole-history once when it is empty but
-    readings exist. Steady-state refresh is out-of-band (the 7-day background
-    policy + a whole-history refresh after WP6_SYNC_MODE=full).
+    read from the cagg, so backfill whatever readings predate its first bucket
+    (see `backfill_sensor_summary_gap`). Steady-state refresh is out-of-band (the
+    7-day background policy + a whole-history refresh after WP6_SYNC_MODE=full).
     """
     async with pool.connection() as conn:
         await conn.execute(SCHEMA_SQL)
         await conn.commit()
 
     await ensure_aggregates(pool)
-
-    async with pool.connection() as conn, conn.cursor() as cur:
-        await cur.execute("SELECT count(*) FROM sensors_daily_summary")
-        cagg_row = await cur.fetchone()
-        cagg_rows = cagg_row[0] if cagg_row else 0
-        await cur.execute("SELECT count(*) FROM readings")
-        readings_row = await cur.fetchone()
-        readings_rows = readings_row[0] if readings_row else 0
-    if cagg_rows == 0 and readings_rows > 0:
-        await refresh_sensor_summary(pool)
-        logger.info("cagg_backfilled_whole_history")
+    await backfill_sensor_summary_gap(pool)
 
     logger.info("red_tsdb_schema_ensured")
 

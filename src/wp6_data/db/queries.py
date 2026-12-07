@@ -256,6 +256,49 @@ async def refresh_sensor_summary(pool: Any) -> None:
     logger.info("sensors_daily_summary_refreshed", scope="whole_history")
 
 
+async def backfill_sensor_summary_gap(pool: Any) -> bool:
+    """Materialise the cagg for any readings older than its first bucket.
+
+    Bootstrap creates the cagg WITH NO DATA and the background policy only
+    covers the last 7 days, so older readings must be backfilled once. "Is the
+    cagg empty?" is the wrong test for that: if the backfill ever fails, the
+    policy soon materialises a 7-day sliver, the cagg is no longer empty, and
+    every older day stays missing from coverage for good (issue 059). Comparing
+    the cagg's first bucket against the readings' first day cannot be satisfied
+    by that sliver, and refreshing only the gap between them keeps a healthy
+    database at zero cost: the range is empty and nothing runs.
+
+    Returns whether a backfill ran.
+    """
+    async with pool.connection() as conn, conn.cursor() as cur:
+        await cur.execute(
+            "SELECT (SELECT time_bucket('1 day', min(time)) FROM readings),"
+            "       (SELECT min(bucket) FROM sensors_daily_summary)"
+        )
+        row = await cur.fetchone()
+    readings_first, cagg_first = row if row else (None, None)
+    if readings_first is None or (cagg_first is not None and cagg_first <= readings_first):
+        return False
+    async with pool.connection() as conn:
+        await conn.set_autocommit(True)
+        try:
+            # Window end NULL = up to the newest data: an empty cagg has no
+            # first bucket to stop at.
+            await conn.execute(
+                "CALL refresh_continuous_aggregate("
+                "'sensors_daily_summary', %(start)s::timestamptz, %(end)s::timestamptz)",
+                {"start": readings_first, "end": cagg_first},
+            )
+        finally:
+            await conn.set_autocommit(False)
+    logger.info(
+        "sensors_daily_summary_gap_backfilled",
+        start=readings_first.isoformat(),
+        end=cagg_first.isoformat() if cagg_first else None,
+    )
+    return True
+
+
 async def refresh_sensor_summary_recent(pool: Any) -> None:
     """Refresh the sensors_daily_summary cagg over the last 2 days of buckets.
 

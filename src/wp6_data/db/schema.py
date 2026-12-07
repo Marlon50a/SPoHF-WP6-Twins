@@ -116,6 +116,10 @@ CREATE INDEX IF NOT EXISTS {MANUAL_READINGS_INDEX}
 """
 
 
+# How often TimescaleDB's background policy refreshes the cagg's sliding window.
+CAGG_REFRESH_SCHEDULE = "15 minutes"
+
+
 async def ensure_aggregates(pool: AsyncConnectionPool) -> None:
     """Create twin-agnostic aux tables, indexes + the sensors_daily_summary cagg.
 
@@ -138,6 +142,16 @@ async def ensure_aggregates(pool: AsyncConnectionPool) -> None:
     # try/finally resets autocommit before the connection returns to the pool
     # — psycopg-pool does not reset client-side autocommit, and leaving it on
     # would break manual-commit callers like Sijia's transactional apply().
+    #
+    # initial_start puts the policy's first run one interval out. Without it
+    # `next_start` is NULL and the scheduler launches a refresh the moment the
+    # policy is created — racing the caller's own whole-history backfill
+    # (`LockNotAvailable: concurrent refresh`, issue 059) and any DROP that
+    # follows (`tuple concurrently deleted`, issue 058). Nothing needs that
+    # first run: bootstrap backfills explicitly, sync refreshes its own window.
+    # On a database that already has the policy this is a no-op: with the same
+    # offsets, if_not_exists skips with a NOTICE (measured on TimescaleDB
+    # 2.26), so existing jobs keep their schedule untouched.
     async with pool.connection() as conn:
         await conn.set_autocommit(True)
         try:
@@ -146,8 +160,10 @@ async def ensure_aggregates(pool: AsyncConnectionPool) -> None:
                 "'sensors_daily_summary',"
                 " start_offset => INTERVAL '7 days',"
                 " end_offset   => INTERVAL '1 hour',"
-                " schedule_interval => INTERVAL '15 minutes',"
-                " if_not_exists => TRUE)"
+                " schedule_interval => %(every)s::interval,"
+                " initial_start => now() + %(every)s::interval,"
+                " if_not_exists => TRUE)",
+                {"every": CAGG_REFRESH_SCHEDULE},
             )
         finally:
             await conn.set_autocommit(False)

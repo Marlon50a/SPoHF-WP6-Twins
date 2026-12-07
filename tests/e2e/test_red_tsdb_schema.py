@@ -1,6 +1,6 @@
 """E2E: Bootstrap of the red TimescaleDB schema (readings + manual_uploads)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from tests.e2e.conftest import RED_TSDB_DSN, remove_cagg_refresh_policy
+from wp6_data.db.queries import backfill_sensor_summary_gap
 from wp6_data.db.schema import MANUAL_READINGS_INDEX
 from wp6_data.red.tsdb import ensure_schema_red
 
@@ -296,6 +297,30 @@ async def test_bootstrap_installs_cagg_refresh_policy(clean_red_db, red_pool):
         assert (await cur.fetchone())["n"] == 1
 
 
+async def test_cagg_refresh_policy_does_not_fire_on_creation(clean_red_db, red_pool):
+    """The policy's first run is scheduled ahead, not immediately (issues 058/059).
+
+    An unscheduled policy runs the moment it is created and races bootstrap's
+    own backfill for the cagg lock, and any DROP that follows.
+    """
+    await ensure_schema_red(red_pool)
+
+    async with clean_red_db.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            "SELECT initial_start > now() AS deferred "
+            "FROM timescaledb_information.jobs "
+            "WHERE proc_name = 'policy_refresh_continuous_aggregate' "
+            "AND hypertable_name = 'sensors_daily_summary'"
+        )
+        assert (await cur.fetchone())["deferred"] is True
+        await cur.execute(
+            "SELECT count(*) AS n FROM pg_stat_activity "
+            "WHERE datname = current_database() "
+            "AND backend_type LIKE 'Refresh Continuous Aggregate Policy%'"
+        )
+        assert (await cur.fetchone())["n"] == 0
+
+
 async def test_cagg_refresh_policy_is_idempotent(clean_red_db, red_pool):
     """Second bootstrap must not create a duplicate refresh-policy job."""
     await ensure_schema_red(red_pool)
@@ -370,6 +395,43 @@ async def test_cagg_is_backfilled_when_readings_already_exist(
             "FROM sensors_daily_summary WHERE device_name = 'd1'"
         )
         assert (await cur.fetchone())["n"] == 2  # one bucket per distinct day
+
+
+async def test_cagg_backfill_recovers_a_partial_materialisation(clean_red_db, red_pool):
+    """A cagg holding only recent days still gets its older days backfilled.
+
+    Issue 059: when the first whole-history backfill failed, the background
+    policy materialised just its 7-day window, the old "cagg is empty" guard was
+    no longer true, and every older day stayed missing from coverage.
+    """
+    await ensure_schema_red(red_pool)
+    recent = datetime.now(UTC) - timedelta(days=1)
+    async with clean_red_db.cursor() as cur:
+        await cur.execute(
+            "INSERT INTO readings (time, device_name, sensor_tag, value, source) "
+            "VALUES (%s, 'd1', 's1', 1.0, 'e2e'), (%s, 'd1', 's1', 2.0, 'e2e')",
+            (datetime(2025, 5, 1, 9, 0, tzinfo=UTC), recent),
+        )
+    await clean_red_db.commit()
+    # What the policy would have left behind: recent days only.
+    async with red_pool.connection() as conn:
+        await conn.set_autocommit(True)
+        await conn.execute(
+            "CALL refresh_continuous_aggregate("
+            "'sensors_daily_summary', now() - INTERVAL '7 days', NULL)"
+        )
+        await conn.set_autocommit(False)
+
+    await ensure_schema_red(red_pool)
+
+    async with clean_red_db.cursor(row_factory=dict_row) as cur:
+        await cur.execute(
+            "SELECT count(DISTINCT bucket::date) AS n "
+            "FROM sensors_daily_summary WHERE device_name = 'd1'"
+        )
+        assert (await cur.fetchone())["n"] == 2
+    # Complete now, so the next boot has nothing to do.
+    assert await backfill_sensor_summary_gap(red_pool) is False
 
 
 async def test_cagg_backfill_skipped_when_no_readings(clean_red_db, red_pool):

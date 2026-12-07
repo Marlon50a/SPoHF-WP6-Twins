@@ -61,11 +61,21 @@ async def remove_cagg_refresh_policy(conn) -> None:
     race because the policy already exists from an earlier run, so its next
     start is up to 15 minutes away.
 
+    `ensure_aggregates` now defers the policy's first run (issue 058), so a
+    freshly created policy no longer fires at once — but one created by an
+    earlier run, or a worker the scheduler already launched, still can.
+
     e2e refreshes the cagg explicitly wherever it needs fresh data, so the
-    policy earns nothing here. Removing it deletes the job *and blocks until
-    any in-flight run finishes*, making callers genuinely unraced rather than
-    merely usually-unraced — unlike a sleep or a retry, which would leave a
-    flake to resurface on a slower runner inside some unrelated diff.
+    policy earns nothing here. Removing it only deletes the job: it does *not*
+    stop or wait for a worker already running (measured on TimescaleDB 2.26 —
+    the worker stays `active` in pg_stat_activity). So this commits the removal,
+    so the scheduler cannot relaunch it, then waits for any in-flight refresh
+    worker in this database to finish. Callers are then genuinely unraced, not
+    merely usually-unraced. It also deletes refresh jobs orphaned by an earlier
+    failed teardown (`hypertable_name IS NULL`): they keep firing every
+    interval and make a long-lived database progressively flakier.
+
+    **Commits** `conn`'s open transaction.
 
     Guarded inside PL/pgSQL, not with a plain `WHERE EXISTS`: the function
     takes a REGCLASS, and Postgres resolves 'sensors_daily_summary'::regclass
@@ -85,9 +95,40 @@ async def remove_cagg_refresh_policy(conn) -> None:
                 PERFORM remove_continuous_aggregate_policy(
                     'sensors_daily_summary', if_exists => true);
             END IF;
+            PERFORM delete_job(job_id) FROM timescaledb_information.jobs
+            WHERE proc_name = 'policy_refresh_continuous_aggregate'
+              AND hypertable_name IS NULL;
         END $$;
         """
     )
+    await conn.commit()
+    await _wait_for_cagg_refresh_workers(conn)
+
+
+# A refresh over e2e's handful of rows takes milliseconds; this only bounds a hang.
+_REFRESH_DRAIN_TIMEOUT_S = 30.0
+_REFRESH_DRAIN_POLL_S = 0.05
+
+
+async def _wait_for_cagg_refresh_workers(conn) -> None:
+    """Block until no cagg refresh-policy worker runs in `conn`'s database."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _REFRESH_DRAIN_TIMEOUT_S
+    while True:
+        cur = await conn.execute(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() "
+            "AND backend_type LIKE 'Refresh Continuous Aggregate Policy%'"
+        )
+        row = await cur.fetchone()
+        await conn.commit()  # a fresh snapshot of pg_stat_activity each poll
+        if not row or row[0] == 0:
+            return
+        if loop.time() > deadline:
+            raise RuntimeError(
+                f"cagg refresh worker still running after {_REFRESH_DRAIN_TIMEOUT_S}s"
+            )
+        await asyncio.sleep(_REFRESH_DRAIN_POLL_S)
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session", autouse=True)
