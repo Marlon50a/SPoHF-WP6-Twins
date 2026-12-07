@@ -192,17 +192,19 @@ climate_model:
   # fitted: at night the ratio is a division by noise, not an attenuation.
   par_floor: 5.0
 
-  # Spans excluded from every fit. PROVISIONAL — the dates are measured, the
-  # *cause* is not confirmed. Correct the reason here, not in code.
+  # Spans excluded from every fit. The dates are measured; the cause is inferred
+  # from LetsGrow, not confirmed upstream. Correct the reason here, not in code.
   exclusions:
     - start: 2026-05-28
       end: 2026-07-13          # exclusive; normal behaviour resumes 2026-07-13
       reason: >-
         Greenhouse-level sensors s2101 and s2103 both flatlined to 0.2-1.5°C of
         daily range (normal: 6-30°C) with sharp boundaries, while the wires read
-        outdoor-like values. Spans the declared end of the 2026 spring crop
-        cycle, so an empty house during changeover is the likely cause — UNCONFIRMED,
-        awaiting Neurath/WP1.
+        outdoor-like values. Not an empty house: LetsGrow shows the house empty
+        only ~2026-06-01..06-14 (no irrigation starts, heating setpoint 5°C) and a
+        new crop with normal climate from ~06-15, while these sensors stayed flat
+        until 07-13. Most likely the sensors were out of the greenhouse after the
+        changeover (inferred, not confirmed by Neurath/WP1).
 
 # Where LetsGrow reports the grow lights (red/lamp.py `LampStatusConfig`).
 # LetsGrow switches the lamps, so this is when and at what share they ran —
