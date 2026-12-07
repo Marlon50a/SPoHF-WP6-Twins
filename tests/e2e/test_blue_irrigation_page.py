@@ -24,7 +24,10 @@ async def test_irrigation_page_fuses_readings_from_the_database(monkeypatch):
     base = load_config()
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     start = now - timedelta(days=3)
-    config = base.model_copy(update={"probes": PROBES, "history_start": start.date()})
+    config = base.model_copy(update={
+        "probes": PROBES, "history_start": start.date(),
+        "model": base.model.model_copy(update={"probe": PROBES[0]}),
+    })
     monkeypatch.setattr(irrigation, "load_config", lambda: config)
     irrigation._fused_cache.clear()
 

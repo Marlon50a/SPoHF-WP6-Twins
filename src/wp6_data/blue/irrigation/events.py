@@ -1,23 +1,20 @@
-"""Watering events for the irrigation twin, read from the fertigation upload.
+"""Watering events for the irrigation twin, read from the farm's irrigation log.
 
-The farm's fertigation CSV is ingested as manual readings: one device per
-treatment, stamped at the day's UTC midnight plus an ordinal second (several
-runs on one day get 1 s, 2 s, ...). Here those rows become **one event per
-day**:
+The log is ingested as manual readings (``blue/irrigation_log.py``): one row
+per watering run, at its real start time, with the volume per plant (rinse
+included), the run length and the rinse. Here those readings become a frame
+with **one row per run**. The daily model sums the runs per local day
+(``daily.daily_frame``); the charts show every run at its time (:func:`describe_runs`).
 
-- A treatment's runs that day are summed, giving its total dose per plant.
-- The event dose is the median across treatments. In 2025 every treatment got
-  the same dose, but the minimum and maximum are kept so a year with
-  per-treatment differences stays visible instead of being averaged away.
-- The CSV carries no clock time, and the doses don't register on the soil
-  probes (research note §4.1), so the time is a configured local default.
+The farm runs one irrigation program over the whole field, so runs from
+different programs are not told apart: a second program would need per-program
+handling here.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -25,57 +22,68 @@ if TYPE_CHECKING:
     from wp6_data.blue.irrigation.config import IrrigationConfig, WateringParams
     from wp6_data.shared.twin import SensorDataProvider
 
-#: Columns of the frame :func:`watering_events` returns, indexed by event time (UTC).
-EVENT_COLUMNS = [
-    "volume_l_per_plant", "volume_l_min", "volume_l_max", "duration_min", "treatments",
-]
+#: Columns of the frame :func:`watering_events` returns, indexed by run start (UTC).
+EVENT_COLUMNS = ["volume_l_per_plant", "duration_min", "rinse_min"]
+
+#: Columns of :func:`describe_runs`.
+RUN_DETAIL_COLUMNS = ["label", "day_total_l"]
 
 _ML_PER_L = 1000.0
 
 
-def event_time(day: date, params: WateringParams) -> pd.Timestamp:
-    """The assumed UTC time of a watering on *day*: the local default time."""
-    local = datetime.combine(day, params.default_local_time, tzinfo=ZoneInfo(params.timezone))
-    return pd.Timestamp(local).tz_convert(UTC)
-
-
 def watering_events(readings: pd.DataFrame, params: WateringParams) -> pd.DataFrame:
-    """Long fertigation readings (``device``/``sensor``/``time``/``value``) → one row per day."""
+    """Long irrigation readings (``device``/``sensor``/``time``/``value``) → one row per run."""
     empty = pd.DataFrame(columns=EVENT_COLUMNS, index=pd.DatetimeIndex([], tz=UTC))
     if readings.empty:
         return empty
-    df = readings.assign(day=pd.to_datetime(readings["time"], utc=True).dt.date)
-
-    def per_treatment(sensor: str, how: str) -> pd.DataFrame:
-        rows = df[df["sensor"] == sensor]
-        return rows.groupby(["day", "device"])["value"].agg(how)
-
-    volume = per_treatment(params.volume_sensor, "sum")
-    volume = volume[volume > 0]
-    if volume.empty:
+    columns = {
+        params.volume_sensor: "volume_l_per_plant",
+        params.duration_sensor: "duration_min",
+        params.rinse_sensor: "rinse_min",
+    }
+    rows = readings[readings["sensor"].isin(columns)].assign(
+        time=lambda d: pd.to_datetime(d["time"], utc=True),
+    )
+    runs = rows.pivot_table(index="time", columns="sensor", values="value", aggfunc="sum")
+    runs = runs.rename(columns=columns).reindex(columns=EVENT_COLUMNS)
+    runs["volume_l_per_plant"] /= _ML_PER_L
+    runs = runs[runs["volume_l_per_plant"] > 0]
+    if runs.empty:
         return empty
-    duration = per_treatment(params.duration_sensor, "sum")
+    runs.index = pd.DatetimeIndex(runs.index).tz_convert(UTC)
+    runs.index.name = None
+    runs.columns.name = None
+    return runs.sort_index()
 
-    by_day = volume.groupby(level="day")
-    events = pd.DataFrame({
-        "volume_l_per_plant": by_day.median() / _ML_PER_L,
-        "volume_l_min": by_day.min() / _ML_PER_L,
-        "volume_l_max": by_day.max() / _ML_PER_L,
-        "duration_min": duration.reindex(volume.index).groupby(level="day").median(),
-        "treatments": by_day.size(),
-    })
-    events.index = pd.DatetimeIndex([event_time(d, params) for d in events.index])
-    return events[EVENT_COLUMNS].sort_index()
+
+def describe_runs(events: pd.DataFrame, timezone: str) -> pd.DataFrame:
+    """For each run (same index as *events*): a one-line ``label`` and its local day's total.
+
+    The label is the run's local start, litres and minutes, e.g.
+    ``07:50 · 0.93 L · 5 min + 2 min rinse``.
+    """
+    if events.empty:
+        return pd.DataFrame(columns=RUN_DETAIL_COLUMNS, index=events.index)
+    local = events.index.tz_convert(timezone)
+    rinse = events["rinse_min"]
+    minutes = events["duration_min"].map("{:.0f} min".format) + [
+        f" + {r:.0f} min rinse" if pd.notna(r) and r > 0 else "" for r in rinse
+    ]
+    label = (pd.Series(local.strftime("%H:%M"), index=events.index)
+             + events["volume_l_per_plant"].map(" · {:.2f} L · ".format) + minutes)
+    day_total = events["volume_l_per_plant"].groupby(local.date).transform("sum")
+    return pd.DataFrame({"label": label, "day_total_l": day_total.to_numpy()},
+                        index=events.index)
 
 
 async def load_events(
     provider: SensorDataProvider, config: IrrigationConfig, *, now: datetime,
 ) -> pd.DataFrame:
-    """All watering events from ``history_start`` up to *now*."""
+    """All watering runs from ``history_start`` up to *now*."""
     params = config.watering
     start = datetime.combine(config.history_start, time.min, tzinfo=UTC)
     rows = await provider.fetch_data(
-        sensor_tags=[params.volume_sensor, params.duration_sensor],
+        sensor_tags=[params.volume_sensor, params.duration_sensor, params.rinse_sensor],
         start=start,
         end=now + timedelta(days=1),
     )

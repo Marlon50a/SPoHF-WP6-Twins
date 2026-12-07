@@ -43,7 +43,10 @@ def _raw_config() -> dict:
 
 
 def _config(**overrides) -> IrrigationConfig:
-    raw = _raw_config() | {"probes": list(PROBES)} | overrides
+    shipped = _raw_config()
+    raw = shipped | {
+        "probes": list(PROBES), "model": shipped["model"] | {"probe": PROBES[0]},
+    } | overrides
     return IrrigationConfig(**raw)
 
 
@@ -183,6 +186,14 @@ def test_unknown_fusion_knobs_are_rejected():
     parse_config(raw, known)  # valid as shipped
     raw["fusion"] = raw["fusion"] | {"flor": 2.0}
     with pytest.raises(ValueError, match="flor"):
+        parse_config(raw, known)
+
+
+def test_the_model_probe_must_be_one_of_the_probes():
+    raw = _raw_config()
+    raw["model"] = raw["model"] | {"probe": "not-a-probe"}
+    known = set(raw["probes"]) | {raw["rain"]["station_device"]}
+    with pytest.raises(ValueError, match="model.probe"):
         parse_config(raw, known)
 
 

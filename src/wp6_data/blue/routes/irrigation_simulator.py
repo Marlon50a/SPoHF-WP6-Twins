@@ -37,16 +37,18 @@ from wp6_data.blue.irrigation.advice import (
     trajectory,
 )
 from wp6_data.blue.irrigation.config import load_config
+from wp6_data.blue.irrigation.events import EVENT_COLUMNS
 from wp6_data.blue.irrigation.model import load_model
 from wp6_data.blue.routes.irrigation import (
     FORECAST_COLOUR,
-    WATERING_COLOUR,
     band_polygons,
     fused_moisture,
     irrigation_events,
     irrigation_weather,
     local_days_to_utc,
     outlook_frame,
+    stems,
+    watering_runs,
 )
 from wp6_data.shared import render_card, render_page, render_table
 from wp6_data.shared.auth import verify_session_user
@@ -91,17 +93,17 @@ def _chart(
     what_if: pd.DataFrame,
     lv: Levels,
     rain: tuple[pd.Series, pd.Series],
-    dose: tuple[pd.Timestamp, float] | None,
+    dose: tuple[pd.Timestamp, str, float] | None,
     logged: pd.DataFrame,
 ) -> str:
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.72, 0.28],
+    fig = make_subplots(rows=3, cols=1, shared_xaxes=True, row_heights=[0.62, 0.23, 0.15],
                         vertical_spacing=0.05)
     # Live, everything measured is the past; back then, what followed is reality.
     before, after = (measured, measured.iloc[:0]) if live else (
         measured.loc[:start], measured.loc[start:])
     fig.add_trace(go.Scatter(
         x=before.index, y=before, mode="lines", line={"color": MEASURED_COLOUR, "width": 2},
-        name="Measured", hovertemplate="%{y:.2f}<extra></extra>",
+        name="Measured (forecast probe)", hovertemplate="%{y:.2f}<extra></extra>",
     ), row=1, col=1)
     if not after.empty:
         fig.add_trace(go.Scatter(
@@ -137,15 +139,6 @@ def _chart(
             annotation_text=f"{label} {level:.2f}", annotation_position="top left",
             row=1, col=1,
         )
-    if dose is not None:
-        fig.add_vline(x=dose[0], line={"color": FORECAST_COLOUR, "dash": "dot"}, row=1, col=1)
-        fig.add_annotation(x=dose[0], y=1, yref="y domain", text=f"what-if {dose[1]:g} L",
-                           showarrow=False, yanchor="bottom", row=1, col=1)
-    for when, row in logged.iterrows():
-        fig.add_vline(x=when, line={"color": WATERING_COLOUR, "dash": "dot"}, row=1, col=1)
-        fig.add_annotation(x=when, y=0, yref="y domain",
-                           text=f"logged {row['volume_l_per_plant']:.1f} L",
-                           showarrow=False, yanchor="bottom", row=1, col=1)
     forecast_rain, scenario_rain = rain
     fig.add_trace(go.Bar(
         x=forecast_rain.index + pd.Timedelta(hours=12), y=forecast_rain,
@@ -159,8 +152,14 @@ def _chart(
     ), row=2, col=1)
     fig.update_yaxes(title_text="relative (0 dry – 1 wet)", row=1, col=1)
     fig.update_yaxes(title_text="mm / day", rangemode="tozero", row=2, col=1)
+    watering_runs(fig, logged, row=3)
+    if dose is not None:
+        at, when, litres = dose
+        stems(fig, pd.DatetimeIndex([at]), pd.Series([litres]), 3, name="Watering, what-if",
+              colour=FORECAST_COLOUR, hover=[f"What-if {litres:g} L/plant ({when})"],
+              legendgroup="watering-what-if")
     fig.update_layout(
-        height=600, margin={"l": 60, "r": 20, "t": 20, "b": 40}, barmode="group",
+        height=680, margin={"l": 60, "r": 20, "t": 20, "b": 40}, barmode="group",
         legend={"orientation": "h", "y": -0.12}, hovermode="x unified",
     )
     return fig.to_html(include_plotlyjs="cdn", full_html=False)
@@ -176,6 +175,19 @@ def _advice_line(advice: Advice, live: bool) -> str:
         f"<p>{when}<strong>water on {advice.water_on:%a %d %b}</strong>, about "
         f"{advice.dose_mm:.0f} mm ≈ {advice.dose_l_per_plant:.0f} L per plant.</p>"
     )
+
+
+def _day_form(as_of: str, first_day: date | None, today: date) -> str:
+    """Just the last-known-day picker, for a day without an outlook."""
+    low = f' min="{first_day}"' if first_day is not None else ""
+    return f"""
+        <form method="get" action="/irrigation/simulator">
+          <div class="sim-controls">
+            <label>Last known day
+              <input type="date" name="as_of" value="{as_of}"{low} max="{today}"></label>
+          </div>
+          <div class="sim-actions"><button type="submit">Simulate</button></div>
+        </form>"""
 
 
 def _controls(
@@ -253,16 +265,34 @@ async def irrigation_simulator(
         picked = None
     live = picked is None or picked >= today
     frame = outlook_frame(result, weather, events)
-    base = (outlook(frame, model, today if live else picked,
-                    config.advice.soil_temp_window_days)
-            if frame is not None else None)
+    if frame is None:
+        return render_page(PAGE_TITLE, "<h1>Simulator</h1><p>No weather, so no outlook.</p>",
+                           **back)
+    wanted = today if live else picked
+    window = config.advice.soil_temp_window_days
+    base = outlook(frame, model, wanted, window)
+    notice = ""
     if base is None:
+        # No soil reading recent enough (a sensor or sync outage): start from the
+        # last day that has one, rather than a page with no way forward.
+        last = frame["s"].loc[:pd.Timestamp(wanted)].last_valid_index()
+        base = outlook(frame, model, last.date(), window) if last is not None else None
+        if base is not None:
+            live, picked = False, last.date()
+            as_of = str(picked)
+            notice = (
+                f"<p><mark>No soil reading in the week before {wanted:%a %d %b %Y}. The "
+                f"last one is from {picked:%a %d %b %Y}, so the simulator starts there."
+                f"</mark></p>"
+            )
+    if base is None:
+        first = frame["s"].first_valid_index()
         return render_page(
             PAGE_TITLE,
             "<h1>Simulator</h1><p>No outlook for that day: it needs a soil reading in the "
-            "week before and weather for the week after.</p>"
-            '<p><a href="/irrigation/simulator">Back to now</a></p>',
-            **back,
+            "week before and weather for the week after. Pick another day.</p>"
+            + _day_form(as_of, first.date() if first is not None else None, today),
+            extra_css=SIMULATOR_CSS, **back,
         )
 
     lv = levels(model, config)
@@ -287,14 +317,18 @@ async def irrigation_simulator(
     tz = config.watering.timezone
     start = (pd.Timestamp(base.origin).tz_localize(tz) + pd.Timedelta(days=1)).tz_convert(UTC)
     window_end = start + pd.Timedelta(days=len(base.days))
-    measured = result.fused.loc[start - pd.Timedelta(days=HISTORY_DAYS):window_end].dropna()
-    logged = (events.loc[start:window_end] if events is not None and not events.empty
-              else pd.DataFrame(columns=["volume_l_per_plant"]))
-    dose_at = None
+    # The probe the model forecasts, so the forecast continues the line it starts from.
+    measured = (result.scaled[config.model.probe]
+                .loc[start - pd.Timedelta(days=HISTORY_DAYS):window_end].dropna())
+    logged = (events.loc[start - pd.Timedelta(days=HISTORY_DAYS):window_end]
+              if events is not None
+              else pd.DataFrame(columns=EVENT_COLUMNS, index=pd.DatetimeIndex([], tz=UTC)))
+    dose_mark = None
     if water_on is not None and dose > 0:
         hour = 6 if dose_time == MORNING else 19
-        dose_at = (pd.Timestamp(datetime.combine(water_on, datetime.min.time()))
-                   .tz_localize(tz) + pd.Timedelta(hours=hour)).tz_convert(UTC)
+        at = (pd.Timestamp(datetime.combine(water_on, datetime.min.time()))
+              .tz_localize(tz) + pd.Timedelta(hours=hour)).tz_convert(UTC)
+        dose_mark = (at, dose_time, dose)
 
     rows = [
         ["No watering (forecast)", *_summary(baseline_days["mean"], lv), "0"],
@@ -302,8 +336,10 @@ async def irrigation_simulator(
     ]
     actual = frame["s"].reindex(base.days).dropna()
     if not live and not actual.empty:
-        logged_l = float(frame["irrigation_l"].reindex(base.days).fillna(0.0).sum())
-        rows.append(["What actually happened", *_summary(actual, lv), f"{logged_l:.1f}"])
+        watered = frame["irrigation_l"].reindex(base.days)
+        # Before the irrigation log starts the watering is unknown, not zero.
+        water = "not logged" if watered.isna().any() else f"{watered.sum():.1f}"
+        rows.append(["What actually happened", *_summary(actual, lv), water])
     table = render_table(
         ["", "Lowest", "Days below trigger", "First day below", "Last day", "Water (L/plant)"],
         rows, sortable=False,
@@ -331,6 +367,7 @@ async def irrigation_simulator(
     )
     body = (
         "<h1>Irrigation simulator</h1>"
+        + notice
         + explainer
         + render_card(
             "What if…",
@@ -341,7 +378,7 @@ async def irrigation_simulator(
         + render_card("Outlook", _chart(
             measured, start, live, baseline, what_if, lv,
             (rain_series(base), rain_series(what_if_outlook)),
-            (dose_at, dose) if dose_at is not None else None, logged,
+            dose_mark, logged,
         ))
         + render_card("Comparison", table)
     )

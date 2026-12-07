@@ -76,6 +76,14 @@ barely registers on them while rain does. They read %VWC on what is very
 likely a mineral-soil calibration, so their absolute values are not trusted,
 only how they change.
 
+### Watering run
+One drip-irrigation run of the farm's irrigation program, from the irrigation
+log: a start time, a run length, a rinse, and the volume per plant (rinse
+included). The farm waters on most days of the season, two or three runs a day.
+The irrigation twin sums the runs per local day. Not to be confused with the
+**fertigation** log, which records the dose program (it lists only the days the
+dose changed) and is no watering record.
+
 ### Fused soil moisture
 The single moisture stream the irrigation twin works with. Each soil probe is
 mechanically masked (dropout, spike, disagreeing with the others), then put
@@ -85,9 +93,15 @@ then fused by median. It is **relative**, not %VWC, and it always comes with
 its **coverage**: how many probes contributed that hour. A dropout reading
 (about 0) means the probe lost contact with drying peat, not dry soil.
 
+### Forecast probe
+The one soil probe the forecast and the advice follow (`model.probe` in the
+irrigation config). The fused median flattens the drying the advice needs to
+see, and forecast worse than a single probe in a season the probe wasn't
+chosen on. The fused stream stays on the page as the field view.
+
 ### Soil-moisture forecast
-The irrigation twin's 7-day outlook of daily fused soil moisture **if nobody
-waters**, driven by the weather forecast. It comes from a daily water balance
+The irrigation twin's 7-day outlook of the **forecast probe**'s daily soil
+moisture **if nobody waters**, driven by the weather forecast. It comes from a daily water balance
 (rain and drip in; ET0 × seasonal crop factor × a stress curve out; drainage
 when overfull) that is fitted locally and shipped in code (ADR 0009). It comes
 with an 80 % band. The drip effect is not measured but tied to rain: a litre
@@ -131,3 +145,11 @@ encoding (see **Sample**), not by minting per-plant or per-sample devices
 ### insects
 Manual insect-trap counts delivered as CSV, ingested via CLI or admin upload.
 One synthetic device (`insect-trap`); sensors `total_insects`, `suzukii`.
+
+### irrigation
+The farm's irrigation log, delivered as one Excel file per season and ingested
+via CLI or admin upload. One row per **watering run**; an upload replaces only
+the year(s) it covers. One device per irrigation program (`irrigation-spohf`:
+the program waters the whole field, not one treatment); sensors
+`irrigation_volume_ml`, `irrigation_duration_min`, `irrigation_rinse_min`. It is
+what the irrigation twin reads as watering.

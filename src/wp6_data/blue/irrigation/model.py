@@ -4,9 +4,10 @@ Production never trains. ``wp6-blue-irrigation calibrate`` fits model A on
 everything locally, backtests the same recipe, and writes ``model.yaml`` next
 to this module, which is then committed. The dashboard only reads it.
 
-The model forecasts the daily fused soil moisture from the last day with a
-reading, through Open-Meteo's weather forecast, **assuming no watering**. The
-advice (issue 071) then asks what a dose would change.
+The model forecasts the daily soil moisture of one probe (``model.probe``,
+research note §13) from the last day with a reading, through Open-Meteo's
+weather forecast, **assuming no watering**. The advice (issue 071) then asks
+what a dose would change.
 """
 
 from __future__ import annotations
@@ -48,6 +49,8 @@ class ShippedModel:
     params: dict[str, float]
     band_low: list[float]       # per lead time 1..H, added to the mean
     band_high: list[float]
+    #: The probe whose soil moisture it was fitted on; its parameters only fit that scale.
+    probe: str
     area_per_plant_m2: float
     fitted_at: str
     data_first_day: str
@@ -73,6 +76,11 @@ def check_against(model: ShippedModel, config: IrrigationConfig) -> None:
         raise ValueError(
             f"model.yaml parameters {sorted(model.params)} do not match the model's "
             f"{sorted(spec.params)}; re-run `wp6-blue-irrigation calibrate`",
+        )
+    if model.probe != config.model.probe:
+        raise ValueError(
+            f"model.yaml was fitted on probe {model.probe!r}, config.yaml forecasts "
+            f"{config.model.probe!r}; re-run `wp6-blue-irrigation calibrate`",
         )
     if model.area_per_plant_m2 != config.model.area_per_plant_m2:
         raise ValueError(
@@ -118,6 +126,7 @@ def calibrate(frame: pd.DataFrame, config: IrrigationConfig) -> ShippedModel:
         params={k: round(float(v), 6) for k, v in final.params.items()},  # type: ignore[attr-defined]
         band_low=[round(float(v), 4) for v in low],
         band_high=[round(float(v), 4) for v in high],
+        probe=config.model.probe,
         area_per_plant_m2=config.model.area_per_plant_m2,
         fitted_at=datetime.now(UTC).isoformat(timespec="seconds"),
         data_first_day=str(all_origins.days.min().date()),

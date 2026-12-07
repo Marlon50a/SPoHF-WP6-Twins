@@ -66,21 +66,30 @@ rain:
   min_reference_mm: 5.0
   min_ratio: 0.3
 
-# Watering (drip fertigation) events, from the farm's fertigation CSV upload.
-# The CSV is date-only and the doses don't show on the soil probes (research
-# note §4.1), so the clock time is a configured default (the farm waters in
-# the late afternoon), in the field's local time.
+# Watering (drip) runs, from the farm's irrigation log upload: one reading per
+# run at its real start time. The volume includes the rinse. `timezone` is the
+# field's local time, which defines the model's days.
 watering:
-  volume_sensor: "volume_ml_per_plant"
-  duration_sensor: "duration_min"
-  default_local_time: "17:00"
+  volume_sensor: "irrigation_volume_ml"
+  duration_sensor: "irrigation_duration_min"
+  rinse_sensor: "irrigation_rinse_min"
   timezone: "Europe/Amsterdam"
+  # First day the irrigation log covers. The farm watered before it too, but
+  # kept no log, so watering on earlier days is unknown, not zero: those days
+  # are left out of fitting and scoring.
+  log_start: "2025-01-01"
 
 # The forecast model (ADR 0009). The probes don't see drip, so its effect is tied
 # to rain: a litre per plant counts as a millimetre of rain over this area. The
-# pooled fit's ratio was ~2.2 m², consistent with a plant every 1–2 m.
+# value is the pooled fit's ratio rain_eff / irr_eff on the irrigation log
+# (2025–2026, research note §12), consistent with a plant every 1–2 m.
 model:
-  area_per_plant_m2: 2.2
+  # The model forecasts this one probe, not the fused median: ranked on 2025
+  # alone it was the best probe, and on 2026 it roughly doubled the fused
+  # stream's 7-day skill, most of all in the July–August watering months
+  # (research note §13). The fused stream stays on the page as the field view.
+  probe: "BV + BT + EC | Nr. 6"
+  area_per_plant_m2: 2.94
 
 # Advice (issue 071, research note §3 and §8). Levels are on the fused 0–1 scale,
 # relative to the model's fitted field capacity (s_fc in model.yaml); 0 is

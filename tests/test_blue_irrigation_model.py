@@ -38,6 +38,17 @@ def test_a_model_with_other_parameters_is_refused():
         check_against(stale, config)
 
 
+def test_a_model_fitted_on_another_probe_is_refused():
+    """Parameters fit one probe's scale; under another probe they mean nothing."""
+    config = _config()
+    model = read_model(MODEL_PATH)
+    other = next(p for p in config.probes if p != config.model.probe)
+    stale = ShippedModel(**(model.__dict__ | {"probe": other}))
+
+    with pytest.raises(ValueError, match="probe"):
+        check_against(stale, config)
+
+
 def test_write_then_read_round_trips(tmp_path):
     model = read_model(MODEL_PATH)
     path = tmp_path / "model.yaml"

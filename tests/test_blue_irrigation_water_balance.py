@@ -133,6 +133,19 @@ def test_origins_are_in_season_with_complete_drivers():
     assert o.inputs.rain.shape == (bt.HORIZON + 1, len(o.days))
 
 
+def test_unknown_watering_keeps_a_window_out_of_the_origins():
+    """Before the irrigation log, watering is NaN (unknown), not zero: no origin
+    may forecast across such a day."""
+    frame = _frame()
+    unlogged_until = pd.Timestamp("2024-07-01")
+    frame.loc[frame.index < unlogged_until, "irrigation_l"] = np.nan
+
+    o = bt.origins(frame)
+
+    assert o.days.min() == unlogged_until
+    assert np.isfinite(o.inputs.irrigation).all()
+
+
 def test_the_counterfactual_checks_catch_a_model_that_dries_on_water():
     def backwards(train, history):
         def predict(o):

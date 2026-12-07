@@ -1,6 +1,6 @@
-"""Watering events: fertigation readings → one event per day at the local default time."""
+"""Watering events: irrigation-log readings → one row per run, and its chart labels."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 
 import pandas as pd
 import pytest
@@ -9,10 +9,14 @@ import yaml
 from wp6_data.blue.irrigation.config import CONFIG_PATH, IrrigationConfig
 from wp6_data.blue.irrigation.events import (
     EVENT_COLUMNS,
-    event_time,
+    RUN_DETAIL_COLUMNS,
+    describe_runs,
     load_events,
     watering_events,
 )
+from wp6_data.blue.irrigation_log import PROGRAM_MAP
+
+DEVICE = next(iter(PROGRAM_MAP.values()))
 
 
 def _config() -> IrrigationConfig:
@@ -20,90 +24,88 @@ def _config() -> IrrigationConfig:
         return IrrigationConfig(**yaml.safe_load(f))
 
 
-def _rows(day: date, treatments: dict[str, list[float]], duration: float) -> list[dict]:
-    """Readings as the fertigation ingest stores them: per treatment, midnight
-    UTC plus an ordinal second per run that day."""
+def _rows(runs: list[tuple[datetime, float, float, float]]) -> list[dict]:
+    """Readings as the irrigation-log ingest stores them: one per measure per run,
+    at the run's start (UTC). Each run is (start, mL, minutes, rinse minutes)."""
     params = _config().watering
     rows = []
-    for device, volumes in treatments.items():
-        for i, volume in enumerate(volumes, start=1):
-            t = datetime(day.year, day.month, day.day, tzinfo=UTC) + timedelta(seconds=i)
-            rows.append({"device": device, "sensor": params.volume_sensor, "time": t,
-                         "value": volume})
-            rows.append({"device": device, "sensor": params.duration_sensor, "time": t,
-                         "value": duration})
+    for at, ml, minutes, rinse in runs:
+        for sensor, value in ((params.volume_sensor, ml), (params.duration_sensor, minutes),
+                              (params.rinse_sensor, rinse)):
+            rows.append({"device": DEVICE, "sensor": sensor, "time": at, "value": value})
     return rows
 
 
-def test_one_event_per_day_in_litres_at_the_local_default_time():
+def test_one_row_per_run_in_litres_at_its_start():
     params = _config().watering
-    day = date(2025, 7, 2)
-    rows = pd.DataFrame(_rows(day, {"Ca": [2400.0], "K": [2400.0], "Std": [2400.0]}, 18.0))
+    morning = datetime(2026, 7, 2, 5, 50, tzinfo=UTC)
+    noon = datetime(2026, 7, 2, 10, 50, tzinfo=UTC)
+    rows = pd.DataFrame(_rows([(noon, 1066.56, 6, 2), (morning, 933.24, 5, 2)]))
 
     events = watering_events(rows, params)
 
     assert list(events.columns) == EVENT_COLUMNS
-    assert len(events) == 1
-    event = events.iloc[0]
-    assert event["volume_l_per_plant"] == pytest.approx(2.4)
-    assert event["duration_min"] == 18.0
-    assert event["treatments"] == 3
-    assert events.index[0] == event_time(day, params)
-
-
-def test_default_time_is_local_so_summer_and_winter_differ_in_utc():
-    params = _config().watering
-    summer = event_time(date(2025, 7, 2), params)
-    winter = event_time(date(2025, 1, 15), params)
-
-    local = params.default_local_time
-    assert summer.tz_convert(params.timezone).time() == local
-    assert winter.tz_convert(params.timezone).time() == local
-    # Daylight saving: the same local time is an hour earlier in UTC in summer.
-    assert winter.hour - summer.hour == 1
-
-
-def test_runs_on_one_day_add_up_and_differing_treatments_stay_visible():
-    params = _config().watering
-    rows = pd.DataFrame(_rows(
-        date(2026, 6, 1), {"Ca": [1000.0, 500.0], "K": [1200.0], "Std": [2000.0]}, 10.0,
-    ))
-
-    event = watering_events(rows, params).iloc[0]
-
-    # Per treatment: Ca 1.5 L (two runs), K 1.2 L, Std 2.0 L → median 1.5 L.
-    assert event["volume_l_per_plant"] == pytest.approx(1.5)
-    assert event["volume_l_min"] == pytest.approx(1.2)
-    assert event["volume_l_max"] == pytest.approx(2.0)
+    assert list(events.index) == [morning, noon]
+    assert events.iloc[0]["volume_l_per_plant"] == pytest.approx(0.93324)
+    assert events.iloc[1][["duration_min", "rinse_min"]].tolist() == [6, 2]
 
 
 def test_zero_volume_rows_are_not_events():
     params = _config().watering
-    rows = pd.DataFrame(_rows(date(2025, 5, 1), {"Ca": [0.0]}, 0.0))
+    rows = pd.DataFrame(_rows([(datetime(2025, 5, 1, 6, 50, tzinfo=UTC), 0.0, 0, 0)]))
 
     assert watering_events(rows, params).empty
 
 
+def test_each_run_is_labelled_in_local_time_with_its_day_total():
+    config = _config()
+    # 23:30 UTC on 1 July is 01:30 on 2 July in the field's summer time.
+    late = datetime(2026, 7, 1, 23, 30, tzinfo=UTC)
+    morning = datetime(2026, 7, 2, 5, 50, tzinfo=UTC)
+    next_day = datetime(2026, 7, 3, 5, 50, tzinfo=UTC)
+    events = watering_events(pd.DataFrame(_rows([
+        (late, 500.0, 3, 0), (morning, 933.24, 5, 2), (next_day, 933.24, 5, 2),
+    ])), config.watering)
+
+    runs = describe_runs(events, config.watering.timezone)
+
+    assert list(runs.columns) == RUN_DETAIL_COLUMNS
+    assert list(runs.index) == [late, morning, next_day]
+    assert runs["label"].tolist() == [
+        "01:30 · 0.50 L · 3 min",
+        "07:50 · 0.93 L · 5 min + 2 min rinse",
+        "07:50 · 0.93 L · 5 min + 2 min rinse",
+    ]
+    assert runs["day_total_l"].tolist() == pytest.approx([1.43324, 1.43324, 0.93324])
+
+
+def test_describing_no_runs_is_empty():
+    config = _config()
+    empty = watering_events(pd.DataFrame(), config.watering)
+    assert describe_runs(empty, config.watering.timezone).empty
+
+
 @pytest.mark.asyncio
-async def test_load_events_asks_for_both_sensors():
+async def test_load_events_asks_for_the_configured_sensors():
     config = _config()
     calls = {}
 
     class FakeProvider:
         async def fetch_data(self, **kwargs):
             calls.update(kwargs)
-            return pd.DataFrame(_rows(date(2025, 4, 29), {"Ca": [1333.2]}, 10.0))
+            return pd.DataFrame(_rows([(datetime(2025, 4, 29, 6, 50, tzinfo=UTC), 666.6, 5, 0)]))
 
     events = await load_events(FakeProvider(), config, now=datetime(2025, 5, 1, tzinfo=UTC))
 
     assert set(calls["sensor_tags"]) == {
         config.watering.volume_sensor, config.watering.duration_sensor,
+        config.watering.rinse_sensor,
     }
-    assert events.iloc[0]["volume_l_per_plant"] == pytest.approx(1.3332)
+    assert events.iloc[0]["volume_l_per_plant"] == pytest.approx(0.6666)
 
 
 @pytest.mark.asyncio
-async def test_irrigation_page_marks_waterings_with_their_dose(monkeypatch):
+async def test_irrigation_page_shows_each_run_with_its_day_total(monkeypatch):
     import numpy as np
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
@@ -119,10 +121,10 @@ async def test_irrigation_page_marks_waterings_with_their_dose(monkeypatch):
     probes = pd.DataFrame({p: 20.0 + np.sin(np.arange(len(hours)) / 40) * (i + 1)
                            for i, p in enumerate(config.probes)}, index=hours)
     fused = fuse(probes, config)
-    events = watering_events(
-        pd.DataFrame(_rows(date(2025, 7, 2), {"Ca": [2400.0], "K": [2400.0]}, 18.0)),
-        config.watering,
-    )
+    events = watering_events(pd.DataFrame(_rows([
+        (datetime(2025, 7, 2, 6, 50, tzinfo=UTC), 1199.88, 9, 0),
+        (datetime(2025, 7, 2, 14, 50, tzinfo=UTC), 1199.88, 9, 0),
+    ])), config.watering)
 
     async def fake_fused():
         return fused
@@ -144,5 +146,8 @@ async def test_irrigation_page_marks_waterings_with_their_dose(monkeypatch):
         response = await client.get("/irrigation?year=2025")
 
     assert response.status_code == 200
-    assert "Watering (drip)" in response.text
-    assert "time assumed" in response.text
+    assert "Drip watering (log)" in response.text
+    # The hover text sits in the figure's JSON, which escapes "·", "<" and "/";
+    # check the parts without those.
+    assert "day total 2.40 L" in response.text
+    assert "1.20 L" in response.text and "9 min" in response.text

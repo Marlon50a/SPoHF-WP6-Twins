@@ -50,8 +50,9 @@ class RainParams(_Strict):
 class WateringParams(_Strict):
     volume_sensor: str
     duration_sensor: str
-    default_local_time: time
+    rinse_sensor: str
     timezone: str
+    log_start: date
 
     @model_validator(mode="after")
     def _known_timezone(self) -> WateringParams:
@@ -60,6 +61,8 @@ class WateringParams(_Strict):
 
 
 class ModelParams(_Strict):
+    #: The one probe the model forecasts (research note §13).
+    probe: str
     area_per_plant_m2: float
 
 
@@ -102,6 +105,8 @@ class IrrigationConfig(_Strict):
         unknown = {e.probe for e in self.exclude} - set(self.probes)
         if unknown:
             raise ValueError(f"exclude names unknown probes: {sorted(unknown)}")
+        if self.model.probe not in self.probes:
+            raise ValueError(f"model.probe {self.model.probe!r} is not one of the probes")
         return self
 
 

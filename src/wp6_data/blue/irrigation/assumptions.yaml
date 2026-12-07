@@ -19,23 +19,50 @@
   unit: "m² per plant"
   basis: >
     The probes sit away from the drippers, so the drip effect can't be measured
-    directly; most monthly refits fitted it as zero. The value is the ratio
-    rain_eff / irr_eff from the fit on all data (research note §7), which is
-    consistent with a plant every 1–2 m (1–4 m²).
+    directly: on the complete irrigation log, monthly refits put it anywhere
+    from 0.5 m² to no effect at all. The value is the ratio rain_eff / irr_eff
+    from the pooled fit on 2025–2026 (research note §12), which is consistent
+    with a plant every 1–2 m (1–4 m²).
   impact: >
     The advised litres scale with it. If drip wets a much smaller zone where
     the active roots are (say 0.2 m²), a litre does ~10× more than assumed, and
     the advice over-doses by about that factor.
   test: >
-    The 2026 watering log: compare the measured response after each logged
-    dose with the model's. Better still, put one probe next to a dripper.
-  refs: [§4.1, §7, ADR 0009]
+    Put one probe next to a dripper: the logged runs then give a measured
+    response to compare with the model's.
+  refs: [§4.1, §7, §12, ADR 0009]
+
+- id: model-probe
+  title: One probe stands for the field
+  statement: >
+    The forecast and the advice follow one probe, not the median of all of
+    them. The shipped parameters are fitted on this probe's scale, so when it
+    has no reading there is no forecast.
+  value: config.model.probe
+  unit: ""
+  basis: >
+    Ranked on 2025 alone, it was the best of the ten probes. On 2026, which it
+    wasn't chosen on, it roughly doubled the fused median's 7-day skill
+    (+27 % vs +14 %), most of all in the July–August watering months, where the
+    median forecast worse than persistence. Medians of the best two or three
+    scored in between. The spike filter is not the cause: it removes almost
+    nothing (research note §13).
+  impact: >
+    The advice describes one spot in the field. If that spot is wetter or
+    drier than most of the field, or the probe is moved, the levels and the
+    advice shift with it, and the shipped parameters no longer fit.
+  test: >
+    Rank the probes again after each season on the season just ended, and keep
+    the choice only if it still holds. Ask the farm where the probe sits
+    relative to the drippers.
+  refs: [§13]
 
 - id: relative-scale
   title: Soil moisture is relative, not %VWC
   statement: >
-    Each probe is put on its own 0–1 scale (its dry and wet references), and
-    the fused value is the median. Absolute %VWC is not used.
+    Each probe is put on its own 0–1 scale (its dry and wet references). The
+    model works on the model probe's scale; the page also shows the median of
+    all probes. Absolute %VWC is not used.
   value: config.fusion.reference_high_quantile
   unit: "quantile used as a probe's wet reference"
   basis: >
@@ -122,28 +149,19 @@
   test: As above.
   refs: [§9]
 
-- id: watering-time
-  title: Logged waterings happen at a fixed local time
-  statement: >
-    The fertigation log has dates only, so each watering is placed at this
-    local time.
-  value: config.watering.default_local_time
-  unit: "local time"
-  basis: The farm says it waters in the late afternoon.
-  impact: >
-    Small. The model is daily, and doses barely show on the probes, so the
-    time only shifts which day a dose counts.
-  test: A log with clock times.
-  refs: [§4.1]
-
 - id: log-complete
-  title: The fertigation log lists every watering
-  statement: There is no plain-water irrigation besides the logged fertigation runs.
+  title: The irrigation log lists every watering
+  statement: >
+    The farm's irrigation log lists every drip run, with its start time and
+    volume per plant (rinse included). There is no other watering.
   value: null
-  basis: Confirmed by the farm (2026-11-17).
+  basis: >
+    The farm's log, run by run, for 2025 and 2026; its runs add up to its own
+    daily totals. The earlier fertigation log listed only the days the dose
+    changed, so it was not a watering record.
   impact: A missing watering would look like unexplained wetting, and bias the drip effect.
-  test: The 2026 log; compare the farm's water meter if there is one.
-  refs: [§4.1]
+  test: Compare the farm's water meter, if there is one.
+  refs: [§4.1, §12]
 
 - id: preferred-time
   title: Water in the early morning

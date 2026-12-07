@@ -67,7 +67,11 @@ class Origins:
 
 
 def origins(frame: pd.DataFrame, horizon: int = HORIZON) -> Origins:
-    """Origins: in-season days with a reading and complete drivers for the next *horizon* days."""
+    """Origins: in-season days with a reading and complete drivers for the next *horizon* days.
+
+    Watering counts as a driver: a window that reaches into days with unknown
+    watering (before the irrigation log starts) is no origin.
+    """
     values = frame.reindex(pd.date_range(frame.index.min(), frame.index.max(), freq="D"))
     n = len(values)
     s = values["s"].to_numpy()
@@ -77,7 +81,7 @@ def origins(frame: pd.DataFrame, horizon: int = HORIZON) -> Origins:
     for t in range(n - horizon):
         if not np.isfinite(s[t]) or values.index[t].month not in SEASON_MONTHS:
             continue
-        if not np.isfinite(drivers[t:t + horizon + 1, :2]).all():
+        if not np.isfinite(drivers[t:t + horizon + 1]).all():
             continue
         keep.append(t)
     idx = np.array(keep, dtype=int)
@@ -88,7 +92,7 @@ def origins(frame: pd.DataFrame, horizon: int = HORIZON) -> Origins:
         inputs=Inputs(
             rain=drivers[window, 0],
             et0=drivers[window, 1],
-            irrigation=np.nan_to_num(drivers[window, 2]),
+            irrigation=drivers[window, 2],
             doy=doy[window],
         ),
         observed=s[window[1:]],

@@ -133,9 +133,8 @@ def test_an_evening_dose_counts_on_the_next_day():
     assert evening["mean"].iloc[-1] > base["mean"].iloc[-1]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("as_of", ["", str(TODAY)])
-async def test_simulator_runs_a_what_if_now_or_from_a_past_day(monkeypatch, as_of):
+async def _simulate(monkeypatch, query: str, now: date) -> str:
+    """GET the simulator on a constant 0.55 soil level read up to TODAY, with "now" = *now*."""
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
@@ -147,41 +146,70 @@ async def test_simulator_runs_a_what_if_now_or_from_a_past_day(monkeypatch, as_o
     frame = _frame(0.55)
     hours = pd.date_range(pd.Timestamp(TODAY, tz="UTC") - pd.Timedelta(days=3),
                           pd.Timestamp(TODAY, tz="UTC") + pd.Timedelta(days=8), freq="h")
-    fused = type("F", (), {"fused": pd.Series(0.55, index=hours)})()
+    level = pd.Series(0.55, index=hours)
+    probe = _config().model.probe
+    fused = type("F", (), {"fused": level, "scaled": pd.DataFrame({probe: level})})()
 
     async def loaded():
         return fused
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.combine(now, datetime.min.time(), tzinfo=tz)
 
     monkeypatch.setattr(sim, "fused_moisture", loaded)
     monkeypatch.setattr(sim, "irrigation_weather", loaded)
     monkeypatch.setattr(sim, "irrigation_events", lambda: _no_events())
     monkeypatch.setattr(sim, "outlook_frame", lambda *_: frame)
-    # "Now" is the frame's own last reading day, so both cases have an outlook.
-    monkeypatch.setattr(sim, "datetime", _Frozen)
+    monkeypatch.setattr(sim, "datetime", Frozen)
 
     app = FastAPI()
     app.include_router(sim.router)
     app.dependency_overrides[verify_session_user] = lambda: "test-user"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.get(
-            f"/irrigation/simulator?as_of={as_of}&dose=2.4&dose_day={TODAY + timedelta(days=1)}"
-            f"&rain_pct=50&rain_delay=1&dose_time={EVENING}",
-        )
-
+        response = await client.get(f"/irrigation/simulator?{query}")
     assert response.status_code == 200
-    assert "What-if" in response.text
-    assert "No watering (forecast)" in response.text
-    assert 'value="50"' in response.text  # the form keeps the chosen rain %
+    return response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_of", ["", str(TODAY)])
+async def test_simulator_runs_a_what_if_now_or_from_a_past_day(monkeypatch, as_of):
+    # "Now" is the day after the frame's last reading, so both cases have an outlook.
+    text = await _simulate(
+        monkeypatch,
+        f"as_of={as_of}&dose=2.4&dose_day={TODAY + timedelta(days=1)}"
+        f"&rain_pct=50&rain_delay=1&dose_time={EVENING}",
+        now=TODAY + timedelta(days=1),
+    )
+
+    assert "What-if" in text
+    assert "No watering (forecast)" in text
+    assert 'value="50"' in text  # the form keeps the chosen rain %
+
+
+@pytest.mark.asyncio
+async def test_simulator_without_recent_readings_starts_from_the_last_one(monkeypatch):
+    """A sensor or sync outage must not leave "now" on a page with no way forward."""
+    text = await _simulate(monkeypatch, "", now=TODAY + timedelta(days=20))
+
+    assert "No soil reading in the week before" in text
+    assert f"{TODAY:%a %d %b %Y}, so the simulator starts there" in text
+    assert "No watering (forecast)" in text
+    assert f'name="as_of" value="{TODAY}"' in text
+
+
+@pytest.mark.asyncio
+async def test_simulator_day_without_any_outlook_still_offers_a_day_picker(monkeypatch):
+    text = await _simulate(monkeypatch, "as_of=2020-01-01", now=TODAY + timedelta(days=1))
+
+    assert "Pick another day" in text
+    assert 'name="as_of"' in text
 
 
 async def _no_events():
     return pd.DataFrame(columns=["volume_l_per_plant"], index=pd.DatetimeIndex([], tz="UTC"))
-
-
-class _Frozen(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.combine(TODAY + timedelta(days=1), datetime.min.time(), tzinfo=tz)
 
 
 def test_simulator_table_dates_are_local_days():

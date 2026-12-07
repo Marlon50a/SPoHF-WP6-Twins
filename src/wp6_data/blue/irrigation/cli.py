@@ -71,7 +71,7 @@ async def load_daily(now: datetime) -> pd.DataFrame:
         events = await load_events(provider, config, now=now)
     finally:
         await close_pool()
-    return daily_frame(fused, weather, events, config.watering.timezone)
+    return daily_frame(fused, weather, events, config.watering, config.model.probe)
 
 
 def _backtest(args: argparse.Namespace) -> int:

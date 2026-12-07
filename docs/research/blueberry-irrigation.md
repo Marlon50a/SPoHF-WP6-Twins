@@ -110,7 +110,9 @@ show the size of that effect rather than assume it.
 These numbers come from throwaway scripts, not shipped. Sources:
 - Sensors: `exports-blue/` for 2025, plus the local sync for 2025-10-21 onwards.
 - Weather: the Open-Meteo archive at blue's configured coordinates.
-- Waterings: the prod fertigation CSV.
+- Waterings: the prod fertigation CSV. **Superseded:** it lists only the days
+  the dose changed, not every watering; §12 redoes the model on the farm's
+  irrigation log.
 
 ### 4.1 The logged waterings barely show in the soil probes
 
@@ -127,11 +129,15 @@ between day −2 and day +3.
   These were local showers that the gridded reanalysis underestimates. They
   were not unlogged waterings.
 
-**Reading (confirmed with the farm 2026-11-17):**
-- The CSV **is** the actual watering log.
+**Reading (confirmed with the farm 2026-11-17; corrected 2026-12-04, §12):**
+- ~~The CSV **is** the actual watering log.~~ It is not: the farm's irrigation
+  log shows watering on nearly every season day, and the 11 CSV days are the
+  days the dose changed. The rest of this reading still holds: the probes
+  don't see the drip (§12 confirms it on the complete log).
 - The probes are in the same peat as the drippers but **not next to them**, and
   each plant has several drip points.
-- So a 1.3–2.4 L drip dose wets bulbs the probes don't see. The water drains
+- So a 1.3–2.4 L drip dose wets bulbs the probes don't see. (Refined in §13.2:
+  a few probes show a small rise after the runs, in one season only.) The water drains
   locally and quickly down into the bed, while rain wets the whole surface,
   probes included.
 
@@ -189,6 +195,11 @@ Rain- and watering-free stretches of 5 days or more, as the slope per sensor:
   - **This is the main thing the 2026 watering log must clarify.** If 2026
     had frequent watering and still fell faster than 2025, the bed is the
     likely explanation.
+  - **Update (irrigation log, 2026-12-04):** the premise was wrong. The farm
+    watered every day of 6–28 Aug 2025, 2.4 L/plant/day, which is a plausible
+    reason for the flat curve. 21–28 May 2026 fell fast with less water
+    (1.9 L/plant/day) at a higher ET0 (5.0 against 3.9 mm/d). The bed is not
+    ruled out, but no longer needed to explain it.
 - **Levels differ per sensor (offsets), but the slopes are consistent.** This
   supports normalising each sensor, then fusing.
 
@@ -382,6 +393,8 @@ capacity → dry limit) that may be used up before watering.
   ≈12 mm rain).
 - But the litres rest on the area assumption, so the advice labels them as an
   estimate, and the simulator lets the farm try smaller doses.
+- **Refit (§12):** at 2.94 m², trigger 0.49 → target 0.67 is about 25 mm, or
+  about **72 L/plant**, against the farm's 2–3 L/plant a day.
 
 **What-ifs** run on the dedicated `/irrigation/simulator` page: rain scaled or
 delayed, a dose on a chosen day, morning or evening. The model is daily, so the
@@ -435,8 +448,8 @@ horizon from a measured start, which is exactly what the simulator does.
 
 Every assumption the forecast and advice rest on is listed **once**, in
 `src/wp6_data/blue/irrigation/assumptions.yaml`. The list covers the dose area,
-the relative scale, the dry limit, trigger, target, activity gates, watering
-and preferred times, log completeness, the rain-gauge rule, the daily
+the relative scale, the dry limit, trigger, target, activity gates, the
+preferred time, log completeness, the rain-gauge rule, the daily
 single-bucket structure, the perfect-weather backtest, and the band. Each
 entry gives the assumption, why it was made, what changes if it's wrong, and
 how to test it.
@@ -445,3 +458,214 @@ Entries **point at** their value in config or the shipped model instead of
 copying it, so the register can't drift. `/irrigation/model` renders it with the
 current values, next to the fitted parameters and backtest scores. A test fails
 if a pointer stops resolving.
+
+
+## 12. Refit on the irrigation log (2026-12-04)
+
+The farm delivered its irrigation log for 2025 and 2026, one row per drip run:
+start time, run and rinse minutes, volume per plant (rinse included). 2025:
+314 runs, 2 a day, 29 Apr – 2 Oct, 314 L/plant. 2026: 292 runs, 2–3 a day,
+29 Apr – 20 Aug, 290 L/plant. The fertigation CSV that §4 and §7 used held
+11 of 2025's days and none of 2026's, so the shipped model was fitted with
+nearly all of the water input missing. The irrigation twin now reads the log.
+
+**2024 was watered, but not logged** (confirmed with the farm). Watering
+before `watering.log_start` is therefore unknown, not zero, and no fitting or
+scoring origin may reach into it. Probe scaling still uses all history.
+
+**Backtest** (production recipe, rolling monthly refits, test from Apr 2025;
+skill against persistence):
+
+| Setup | Trained on | Skill 1 d | Skill 7 d | 2026 season, 7 d |
+|---|---|---|---|---|
+| Shipped before (fertigation CSV, 2.2 m²) | 2024–2026 | +12 % | +20 % | — |
+| Fertigation CSV, cut to 2025+ | 2025–2026 | +4 % | +6 % | +17 % |
+| **Irrigation log, 2025+, 2.2 m²** | 2025–2026 | +1 % | +5 % | +12 % |
+| Irrigation log, 2024 given 2025's schedule | 2024–2026 | +11 % | +19 % | +15 % |
+| **Shipped now: irrigation log, 2025+, 2.94 m²** | 2025–2026 | +2 % | +6 % | — |
+
+- **Losing 2024 costs more than the log changes.** The early-2025 test months
+  then train on a few weeks, and a whole season of rain and evaporation is
+  gone. The 2026 season is the fairer measure of the shipped model (fitted on
+  everything): +12 % at 7 days.
+- **The drip effect is still not identified.** Fitted freely, monthly refits
+  put `rain_eff / irr_eff` anywhere from 0.5 m² (2025) to infinity (Aug 2026),
+  and the production recipe scores better the larger the area, i.e. the less
+  drip counts (7-day skill +5.2 % at 2.2 m², +6.4 % at 4 m², +6.0 % with no drip
+  at all). Consistent with §4.1: the probes don't see the drip.
+- **Pooled ratio on 2025–2026: 2.94 m²** (8 parameters, 413 origins).
+
+**Decisions:**
+- **Calibrate on 2025 onwards.** Rejected: giving 2024 the 2025 schedule on
+  the same calendar days. It restores the skill (+19 % at 7 days), but rests on
+  watering nobody recorded.
+- **`area_per_plant_m2` = 2.94 m²**, the §7 method repeated on the complete
+  log, still within the 1–4 m² that a plant every 1–2 m allows. Rejected:
+  keeping 2.2 m² (fitted on the incomplete CSV), and choosing the area by
+  backtest score (it rises toward "drip does nothing").
+- Advice sizes the dose by `rain_eff · mix`: a morning dose shows in that day's
+  mean with weight `mix`. Before, `mix` sat at exactly 1.0.
+
+**Open:**
+- The forecast and advice assume nobody waters, while the farm waters daily
+  through the season (2–3 L/plant). A "current program continues" baseline
+  would make the forecast match what will happen.
+- Advice of ~72 L/plant to refill from trigger to target, against 2–3 L/plant
+  a day in practice, says the dose-as-rain prior is far from how the farm's
+  drip works. A probe next to a dripper is the way to measure it.
+
+
+
+## 13. One probe instead of the fused median (probe study, 2026-12-07)
+
+**Question.** Is the fused stream (the median of ten scaled, masked probes,
+§4.6) the best thing to forecast? Or would the model do better on a single
+"decently behaving" probe? And does the spike filter throw away drip
+responses?
+
+**Method.** Throwaway scripts, not shipped. Data: the local DB, 2024-03 to
+2026-11, with the irrigation log (§12) and the same weather as production.
+Every forecast uses the production recipe: the shipped structure and priors,
+2025+ origins, rolling monthly refits with only the data before each month,
+and a held-out band. Skill is measured against each series' **own**
+persistence, because every series is scaled 0–1 by its own dry and wet
+references.
+
+### 13.1 The spike filter doesn't eat drip
+
+The Hampel filter (`fusion.spike_*`) flags 1–42 h per probe over the whole
+history, out of ~13,000 h each. On rain-free hours in the 2025+ watering season
+it flags **2 hours in total**, both on probe `01`. Turning it off changes 7-day
+skill by at most 0.003, for every probe and for the fused stream. **Kept.**
+
+Where data does get dropped: the `dropout` mask (`rij4` 3,546 h, `04` 1,046 h,
+`03` 500 h) and the `disagrees` mask (`rij4` 1,426 h, `rij2` 575 h, `01`
+383 h). Above all, the median itself hides a response that only one or two
+probes show.
+
+### 13.2 A few probes do see some drip, inconsistently
+
+The measure: the mean change in each probe's scaled value from the hour
+before the day's first run, over rain-free first runs (2025: 117, 2026: 79).
+Compared against a control at a fixed clock time on unwatered season days
+(91).
+
+- **Most probes:** the curve after a run matches the control, flat and then
+  the usual daytime drying.
+- **Small, short rises after the run, absent from the control:**
+
+  | Probe | 2025 (first run 08:50) | 2026 (first run 06:10–07:50) |
+  |---|---|---|
+  | `rij3` | none | +0.009 at +1–2 h, still +0.004 at +6 h (control −0.017) |
+  | `01` | none | +0.006 at +1 h |
+  | `rij5` | +0.007 at +2 h | none |
+  | `02` | +0.009 at +1 h (control −0.006) | none |
+
+These rises follow the run times, so they are probably real drip. They show up
+in one season and not the other, which suggests drippers or probes were moved
+between seasons. `rij3` in 2026 sits about 0.02 above its control at +6 h. That
+is ~10× what the 2.94 m² dose prior predicts for a 0.93 L run, which fits a
+probe near a dripper. **This refines §4.1:** most probes don't see the drip, but
+some do in some seasons.
+
+### 13.3 Forecast skill per stream, 2025+
+
+| Series | Origins | Skill 1 d | Skill 7 d | 2025, 7 d | 2026, 7 d |
+|---|---|---|---|---|---|
+| `rij4` | 193 | +11 % | +33 % | −8 % | +45 % |
+| **`BV + BT + EC \| Nr. 6`** | 410 | +10 % | **+24 %** | **+17 %** | **+27 %** |
+| `rij1` | 393 | +5 % | +14 % | +8 % | +17 % |
+| `04` | 365 | +2 % | +9 % | +6 % | +10 % |
+| `rij5` | 396 | −3 % | +9 % | −11 % | +16 % |
+| `03` | 381 | −3 % | +7 % | −4 % | +12 % |
+| `rij2` | 364 | −1 % | +6 % | −39 % | +36 % |
+| **fused (shipped)** | 413 | +2 % | **+6 %** | **−15 %** | **+14 %** |
+| `01` | 387 | +1 % | −5 % | −57 % | +10 % |
+| `02` | 408 | −7 % | −11 % | −50 % | +8 % |
+| `rij3` | 391 | −19 % | −15 % | −17 % | −12 % |
+
+`rij4`'s +33 % rests on half the origins, nearly all of them in 2026, because
+of its dropout masking. It isn't comparable.
+
+### 13.4 The out-of-sample check: rank on 2025, score on 2026
+
+Picking the best of ten on the same data overstates the winner's skill. So
+the probes were **ranked on 2025 alone**, and only the candidates that ranking
+names were scored on 2026. A probe needed at least 100 origins in 2025 to be
+ranked, which excludes `rij4` (26).
+
+The 2025 ranking: `Nr. 6` +17 %, `rij1` +8 %, `04` +6 %. Every other probe and
+the fused stream (−15 %) were negative.
+
+The 2026 scores, ~195 origins each. The 90 % range comes from resampling whole
+weeks of origins.
+
+| Stream (chosen from 2025) | Skill 1 d | Skill 7 d | 90 % range | MAE 7 d |
+|---|---|---|---|---|
+| **`Nr. 6` alone** | +5 % | **+27 %** | +15 … +37 % | 0.112 |
+| Median of the top 2 | +6 % | +22 % | +10 … +31 % | 0.117 |
+| Median of the top 3 (= all positive in 2025) | +6 % | +21 % | +7 … +32 % | 0.117 |
+| **Fused (shipped)** | +1 % | **+14 %** | −2 … +27 % | 0.106 |
+| Plain median of all 10, no masks | 0 % | +16 % | 0 … +28 % | 0.107 |
+
+Scoring every stream on only the origins they share gives the same ranking.
+
+7-day skill by month, 2026:
+
+| | Apr | May | Jun | Jul | Aug | Sep | Oct |
+|---|---|---|---|---|---|---|---|
+| Fused | 0.41 | 0.34 | −0.08 | **−0.69** | **−0.43** | 0.01 | 0.59 |
+| `Nr. 6` | 0.40 | 0.51 | −0.05 | **−0.15** | **+0.18** | 0.18 | 0.44 |
+
+**Reading:**
+- **`Nr. 6` holds out of sample.** It was chosen before 2026 was seen and
+  roughly doubles the fused stream's skill. It also has the cleanest record:
+  no dropout, no `disagrees`, and 2 frozen hours.
+- **The gain sits in July–August, when the farm waters daily.** In those months
+  the fused stream forecasts worse than persistence. The advice is meant for
+  exactly that stretch.
+- **Averaging good probes doesn't help.** The top-2 and top-3 medians land
+  between `Nr. 6` and the fused stream.
+- **The masks don't matter.** A plain median of all ten scores the same as the
+  production fusion, so the median itself is what flattens the signal.
+- **The absolute error isn't smaller** (MAE 0.112 vs 0.106). `Nr. 6` moves about
+  25 % more per week than the fused stream (persistence MAE at 7 days: 0.133 vs
+  0.108), and the model explains more of that movement. For advice that is the
+  property that counts: a flat stream can't show the soil drying toward the
+  trigger.
+- **The evidence is good, not conclusive.** It is one season out of sample, the
+  gain concentrates in one summer stretch, and the 90 % ranges overlap. There
+  is no paired test, because the streams are different series.
+
+**Decision: the model forecasts `Nr. 6` alone** (`model.probe` in the irrigation
+config). The fused stream stays on the page as the view of the whole field.
+- **Rejected:**
+  - **Keep the fused median.** It scored negative in 2025 and in July–August
+    2026.
+  - **The median of the top 2 or 3.** It scored lower out of sample, and needs
+    a probe-count rule of its own.
+  - **Choose by the 2025+ table (§13.3).** That picks `rij4`, on a biased
+    subset of days.
+  - **Drop the spike filter** (§13.1). It is harmless and changes nothing.
+- **Cost:** the forecast describes one spot in the field, and the shipped
+  parameters are fitted on `Nr. 6`'s scale. When `Nr. 6` has no reading, there
+  is no forecast. Falling back to the fused stream would put a different
+  series under parameters fitted for this one. It is listed in the assumption
+  register as `model-probe`.
+
+**Shipped (refit 2026-12-07, 410 origins, 2025-04-01 to 2026-10-31):** 1-day
+skill +10 %, 7-day skill +24 %, band coverage 63 %. These are the study's
+numbers, so the refit reproduces them. The fitted field capacity moved from
+0.74 (fused) to 0.45 on `Nr. 6`'s scale, and the advice levels moved with it:
+trigger 0.49 → 0.30, target 0.67 → 0.38.
+
+**Not caused by the switch:** summer 2026 was far drier than summer 2025 across
+the whole field. In July 2026 the monthly median is about 0 for every probe and
+for the fused stream; in July 2025 it was 0.48 for the fused stream and 0.41
+for `Nr. 6`. `Nr. 6` tracks the other probes' level month by month.
+
+**Open:**
+- Ask the farm where `rij3`, `01` and `Nr. 6` sit relative to the drippers, and
+  whether probes or drippers moved between seasons (§13.2).
+- Rank the probes again after the 2027 season, before trusting the choice
+  further.

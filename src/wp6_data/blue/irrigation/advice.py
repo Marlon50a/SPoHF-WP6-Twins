@@ -12,7 +12,7 @@ after it. On that outlook:
   **active** (:func:`activity`): soil warm enough for roots to work, and real
   water demand ahead. A low reading in autumn is not a thirsty plant.
 
-Levels live on the fused 0–1 scale, anchored on the model's fitted field
+Levels live on the model probe's 0–1 scale (``model.probe``), anchored on the model's fitted field
 capacity ``s_fc``:
 
     trigger = s_fc × (1 − allowable_depletion)        (0 taken as the dry limit)
@@ -251,8 +251,10 @@ def advise(o: Outlook, model: ShippedModel, config: IrrigationConfig) -> Advice:
             activity=act,
         )
     # Refill the level the no-watering path would have on the day of watering.
+    # A morning dose shows in that day's mean with weight ``mix`` (the rest the
+    # next day), so the dose is scaled up by it.
     deficit = max(lv.target - float(path["mean"].loc[crossing]), 0.0)
-    dose_mm = deficit / model.params["rain_eff"]
+    dose_mm = deficit / (model.params["rain_eff"] * model.params["mix"])
     return Advice(
         needed=True, water_on=crossing.date(), water_at=config.advice.preferred_local_time,
         dose_mm=dose_mm, dose_l_per_plant=dose_mm * area, crossing_day=crossing.date(),

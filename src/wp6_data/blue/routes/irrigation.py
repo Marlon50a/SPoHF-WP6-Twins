@@ -27,7 +27,7 @@ from plotly.subplots import make_subplots
 from wp6_data.blue.irrigation.advice import Advice, Outlook, advise, outlook, trajectory
 from wp6_data.blue.irrigation.config import load_config
 from wp6_data.blue.irrigation.daily import daily_frame
-from wp6_data.blue.irrigation.events import load_events
+from wp6_data.blue.irrigation.events import describe_runs, load_events
 from wp6_data.blue.irrigation.model import load_model
 from wp6_data.blue.irrigation.moisture import (
     DISAGREES,
@@ -95,7 +95,7 @@ async def _cached[T](key: str, load: Callable[[], Awaitable[T]]) -> T:
 
 
 async def irrigation_events() -> pd.DataFrame:
-    """Watering events (one per day), cached like the moisture."""
+    """Watering runs, cached like the moisture."""
     return await _cached(
         "events", lambda: load_events(_provider, load_config(), now=datetime.now(UTC)),
     )
@@ -116,7 +116,8 @@ def outlook_frame(
     """The daily model frame (soil moisture, weather, watering), or None without weather."""
     if weather is None:
         return None
-    return daily_frame(result, weather, events, load_config().watering.timezone)
+    config = load_config()
+    return daily_frame(result, weather, events, config.watering, config.model.probe)
 
 
 def current_outlook(
@@ -274,38 +275,52 @@ def _forecast_traces(fig, outlook: pd.DataFrame) -> None:
     ), row=1, col=1)
 
 
+#: Colour of the one probe the forecast continues (``model.probe``).
+FORECAST_PROBE_COLOUR = "#0f172a"
+
 #: Colour of the watering (drip) markers on the soil-moisture panel.
 WATERING_COLOUR = "#16a34a"
 
 
-def _event_traces(fig, events: pd.DataFrame, top: float) -> None:
-    """Each watering as a dotted line over the moisture, with its dose on hover.
+def stems(
+    fig, at: pd.DatetimeIndex, litres: pd.Series, row: int, *, name: str, colour: str,
+    hover: list[str], legendgroup: str,
+) -> None:
+    """Vertical lines from 0 to each value at its exact time, with a hover dot on top.
 
-    The time is the configured default (the CSV is date-only), so the hover
-    says so. The line spans the moisture panel only, since a drip dose has no
-    place on the rain axis (litres per plant, not mm).
+    Lines keep their pixel width at any zoom, so a 7-minute run stays visible on a
+    season axis (a bar would be thinner than a pixel), and zooming in separates
+    the runs of one day.
     """
-    if events.empty:
-        return
-    for when in events.index:
-        fig.add_vline(
-            x=when, line={"color": WATERING_COLOUR, "width": 1, "dash": "dot"}, row=1, col=1,
-        )
-    spread = [
-        f"{lo:.2f}–{hi:.2f} L across treatments" if hi - lo > 1e-6 else "same for all treatments"
-        for lo, hi in zip(events["volume_l_min"], events["volume_l_max"], strict=True)
-    ]
+    xs: list = []
+    ys: list = []
+    for when, value in zip(at, litres, strict=True):
+        xs += [when, when, None]
+        ys += [0.0, value, None]
     fig.add_trace(go.Scatter(
-        x=events.index, y=[top] * len(events), mode="markers", name="Watering (drip)",
-        marker={"symbol": "triangle-down", "size": 10, "color": WATERING_COLOUR},
-        customdata=list(zip(
-            events["volume_l_per_plant"], events["duration_min"], spread, strict=True,
-        )),
-        hovertemplate=(
-            "Drip %{customdata[0]:.2f} L/plant · %{customdata[1]:.0f} min"
-            "<br>%{customdata[2]} · time assumed<extra></extra>"
-        ),
-    ), row=1, col=1)
+        x=xs, y=ys, mode="lines", line={"color": colour, "width": 2}, name=name,
+        legendgroup=legendgroup, hoverinfo="skip",
+    ), row=row, col=1)
+    fig.add_trace(go.Scatter(
+        x=at, y=litres, mode="markers", marker={"color": colour, "size": 5}, name=name,
+        legendgroup=legendgroup, showlegend=False, customdata=hover,
+        hovertemplate="%{customdata}<extra></extra>",
+    ), row=row, col=1)
+
+
+def watering_runs(fig, events: pd.DataFrame, row: int) -> None:
+    """Every logged drip run at its start time, in litres per plant, on its own panel.
+
+    Its own unit: a dose in L/plant only becomes "mm of rain" through the
+    model's area assumption, so it is not drawn on the rain axis.
+    """
+    if not events.empty:
+        runs = describe_runs(events, load_config().watering.timezone)
+        hover = [f"Drip {label}<br>day total {total:.2f} L/plant"
+                 for label, total in zip(runs["label"], runs["day_total_l"], strict=True)]
+        stems(fig, events.index, events["volume_l_per_plant"], row, name="Drip watering (log)",
+              colour=WATERING_COLOUR, hover=hover, legendgroup="watering-log")
+    fig.update_yaxes(title_text="L / plant per run", rangemode="tozero", row=row, col=1)
 
 
 def band_polygons(low: pd.Series, high: pd.Series) -> tuple[list, list]:
@@ -344,10 +359,18 @@ def _figure(
     high = result.high.loc[start:end]
     coverage = result.coverage.loc[start:end]
 
-    rows = 3 if weather is not None else 2
-    heights = [0.58, 0.27, 0.15] if weather is not None else [0.78, 0.22]
+    # Panels top to bottom, in pixels; rain and watering only when there is
+    # something to draw them from.
+    panels = {"moisture": 360}
+    if weather is not None:
+        panels["weather"] = 170
+    if events is not None:
+        panels["watering"] = 90
+    panels["coverage"] = 90
+    row = {name: i for i, name in enumerate(panels, start=1)}
     fig = make_subplots(
-        rows=rows, cols=1, shared_xaxes=True, row_heights=heights, vertical_spacing=0.04,
+        rows=len(panels), cols=1, shared_xaxes=True, row_heights=list(panels.values()),
+        vertical_spacing=0.04,
     )
     band_x, band_y = band_polygons(low, high)
     fig.add_trace(go.Scatter(
@@ -359,21 +382,27 @@ def _figure(
         x=fused.index, y=fused, mode="lines", line={"color": "#2563eb", "width": 2},
         name="Fused soil moisture", hovertemplate="%{y:.2f}<extra></extra>",
     ), row=1, col=1)
+    probe = load_config().model.probe
+    forecast_probe = result.scaled[probe].loc[start:end]
+    fig.add_trace(go.Scatter(
+        x=forecast_probe.index, y=forecast_probe, mode="lines",
+        line={"color": FORECAST_PROBE_COLOUR, "width": 1.5},
+        name=f"Forecast probe ({probe})", hovertemplate="%{y:.2f} (forecast probe)<extra></extra>",
+    ), row=1, col=1)
     fig.update_yaxes(title_text="relative (0 dry – 1 wet)", row=1, col=1)
     if outlook is not None and not outlook.empty:
         _forecast_traces(fig, outlook.loc[start:end])
-    if events is not None:
-        top = float(high.max()) if high.notna().any() else 1.0
-        _event_traces(fig, events.loc[start:end], top=top)
     if weather is not None:
-        _weather_traces(fig, weather, start, end, row=2)
+        _weather_traces(fig, weather, start, end, row=row["weather"])
+    if events is not None:
+        watering_runs(fig, events.loc[start:end], row=row["watering"])
     fig.add_trace(go.Scatter(
         x=coverage.index, y=coverage, mode="lines", line={"color": "#64748b", "shape": "hv"},
         name="Probes used", hovertemplate="%{y} probes<extra></extra>",
-    ), row=rows, col=1)
-    fig.update_yaxes(title_text="probes", rangemode="tozero", row=rows, col=1)
+    ), row=row["coverage"], col=1)
+    fig.update_yaxes(title_text="probes", rangemode="tozero", row=row["coverage"], col=1)
     fig.update_layout(
-        height=640 if weather is not None else 560,
+        height=sum(panels.values()) + 80,
         margin={"l": 60, "r": 20, "t": 20, "b": 40}, barmode="stack",
         legend={"orientation": "h", "y": -0.12}, hovermode="x unified",
     )
@@ -586,9 +615,12 @@ async def irrigation_page(
         "the day's reference evaporation demand.</p>"
         "<p>The dashed purple line forecasts the next week's soil moisture if you "
         "<em>don't</em> water, from the weather forecast. The band holds the outcome about "
-        "70–80 % of the time.</p>"
-        "<p>Green markers are drip watering from the fertigation log. The log has dates "
-        "only, so the time shown is assumed. The probes are not next to the drippers, "
+        "70–80 % of the time. It forecasts one probe, the thin dark line, not the median: "
+        "the median smooths away the drying the advice has to see, and the single probe "
+        "forecast clearly better in a season it wasn't chosen on.</p>"
+        "<p>Green lines are the drip runs from the farm's irrigation log, each at its start "
+        "time, in litres per plant; zoom in to tell a day's runs apart. The probes are not next to "
+        "the drippers, "
         "so a watering barely registers on them; rain wets the whole surface.</p>"
     )
 
