@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WP6 Digital Twins — Changelog (November / December 2026)</title>
+<style>
+  :root {
+    --red: #c0392b;   --red-bg: #fdecea;
+    --blue: #2471a3;  --blue-bg: #eaf2fa;
+    --grey: #566573;  --grey-bg: #eef1f3;
+    --shared:#7d3c98; --shared-bg:#f4ecf7;
+    --ink: #1c2833;   --muted: #5d6d7e;
+    --line:#d5dbdb;   --bg:#f7f9f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--ink); background: var(--bg); margin: 0; line-height: 1.55;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 24px 80px; }
+  header.page { border-bottom: 3px solid var(--ink); padding-bottom: 18px; margin-bottom: 8px; }
+  header.page h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -0.5px; }
+  header.page .sub { color: var(--muted); font-size: 15px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 28px; }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid transparent; }
+  .pill.red   { background: var(--red-bg);   color: var(--red);   border-color: var(--red); }
+  .pill.blue  { background: var(--blue-bg);  color: var(--blue);  border-color: var(--blue); }
+  .pill.grey  { background: var(--grey-bg);  color: var(--grey);  border-color: var(--grey); }
+  .pill.shared{ background: var(--shared-bg);color: var(--shared);border-color: var(--shared); }
+  .tldr { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; margin-bottom: 36px; }
+  .tldr h2 { margin: 0 0 10px; font-size: 16px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+  .tldr ul { margin: 0; padding-left: 20px; }
+  .tldr li { margin: 6px 0; }
+  section.theme { margin-bottom: 44px; }
+  section.theme > h2 { font-size: 22px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  section.theme > .theme-sub { color: var(--muted); margin: 0 0 20px; font-size: 15px; }
+  .hero { border-left: 5px solid var(--line); padding-left: 18px; }
+  .hero.blue { border-color: var(--blue); }
+  .hero.red  { border-color: var(--red); }
+  .hero.grey { border-color: var(--grey); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; margin-bottom: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card .tags { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .card p { margin: 0 0 12px; }
+  .card ul { margin: 0 0 12px; padding-left: 20px; }
+  .card ul li { margin: 3px 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
+  a.btn { display: inline-block; text-decoration: none; font-weight: 600; font-size: 14px; padding: 8px 14px; border-radius: 8px; color: #fff; background: var(--ink); }
+  a.btn.blue { background: var(--blue); }
+  a.btn.red  { background: var(--red); }
+  a.btn.grey { background: var(--grey); }
+  a.btn.shared { background: var(--shared); }
+  a.btn::after { content: " ↗"; font-weight: 400; }
+  .route { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  details.more { margin-top: 6px; }
+  details.more summary { cursor: pointer; font-weight: 600; color: var(--muted); font-size: 14px; }
+  .commitlist { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .commitlist code { color: var(--ink); }
+  footer.page { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 20px; color: var(--muted); font-size: 13.5px; }
+  footer.page code { background: #eef1f3; padding: 1px 5px; border-radius: 4px; }
+  @media print {
+    body { background: #fff; }
+    .card, .tldr { break-inside: avoid; }
+    a.btn { color: #000; background: none; border: 1px solid #999; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="page">
+    <p style="margin:0 0 8px;"><a href="./" style="color:var(--muted); text-decoration:none; font-size:14px;">← All changelogs</a></p>
+    <h1>WP6 Digital Twins — What shipped this month</h1>
+    <div class="sub">Changelog · <strong>update of 14 December 2026</strong> · covering 6 Nov – 7 Dec · branch <code>main</code> · 75 commits · 6 merged PRs · 3 contributors</div>
+  </header>
+
+  <div class="legend">
+    <span class="pill blue">Blue — blueberry farm · wp6-blue.spohf.fontysvenlo.dev</span>
+    <span class="pill red">Red — tomato greenhouse · wp6-red.spohf.fontysvenlo.dev</span>
+    <span class="pill grey">Grey — public platform demo · wp6-grey.spohf.fontysvenlo.dev</span>
+    <span class="pill shared">Shared — twin-agnostic platform</span>
+  </div>
+
+  <div class="tldr">
+    <h2>Headlines</h2>
+    <ul>
+      <li><strong>An irrigation twin for Blue.</strong> A new Irrigation section combines the soil probes into one soil-moisture reading, puts rain, evaporation and the logged waterings next to it, forecasts the next 7 days, and advises when to water and how much. A what-if simulator can start from any past day, and a model page lists every assumption the advice depends on.</li>
+      <li><strong>LetsGrow is live in Red, and the light model uses it.</strong> The climate computer's data now syncs nightly, with history back to February 2023. Lamp on/off now comes from the switch itself instead of being inferred from light sensors. The DLI model has been rebuilt around a measured canopy-to-roof light ratio. A new Energy page tracks lamp-hours and a heat-output index year by year.</li>
+      <li><strong>The greenhouse in 3D.</strong> A new <span class="route">/greenhouse</span> page replays any LetsGrow day in a 3D model of the house. It shows vents, screen, lamps and pipes as logged, a heat and vapour balance, advice in physical units, and the multi-height sensors as a coloured microclimate. It is available in English, German and Dutch. Alongside it, the multi-height section gets a side view with a replay of past days.</li>
+    </ul>
+  </div>
+
+  <p style="color:var(--muted); font-size:13.5px; margin:-18px 0 30px;">
+    🔗 The <strong>Open live</strong> buttons (↗) deep-link into the deployed dashboards. Blue and Red require a login on first open; Grey is a public demo (no login).
+  </p>
+
+  <!-- ===================================================================== BLUE -->
+  <section class="theme">
+    <h2>🫐 An irrigation twin for Blue</h2>
+    <p class="theme-sub">From "what do the soil probes say?" to "when should we water, and how much?". Built in slices, each checked on the page before the next one started. <strong>Note:</strong> Blue's soil probes have since been taken out of the field, so the live forecast and advice will have no new readings until they are back. The simulator still works on any past day.</p>
+    <div class="hero blue">
+      <div class="card">
+        <h3>One soil-moisture reading you can trust, with rain and waterings beside it</h3>
+        <div class="tags"><span class="pill blue">Blue</span></div>
+        <p>The ten soil probes each read on their own scale, and some drop out, spike or drift. <span class="route">/irrigation</span> now cleans them automatically and combines them into one <em>fused soil moisture</em> line, with the spread between probes shown as a band.</p>
+        <ul>
+          <li><strong>Cleaning:</strong> dropouts, sudden spikes and a probe that stops following the others are masked. So is frozen soil (soil temperature ≤ 1&nbsp;°C): ice reads like dry soil, so a thaw looked like the soil getting wetter without rain. Each probe is then rescaled from its own history and combined with the others using the median.</li>
+          <li><strong>Every reading stays visible:</strong> an "All readings per probe" section (loaded only when opened) shows each probe's raw readings, coloured by whether they were used and, if not, why.</li>
+          <li><strong>Rain from two sources:</strong> the on-site gauge and Open-Meteo, aligned to the same hour. Where the gauge clearly under-catches, Open-Meteo is used instead, and the chart shows which source was used each day. Removing the commissioning junk from March 2024 brought the gauge's all-time total from an impossible 78&nbsp;mm back to 2,072&nbsp;mm.</li>
+          <li><strong>Waterings:</strong> each fertigation event from the upload appears as a dotted line over the soil moisture, with the dose in litres per plant. The upload has dates but no times, so the time shown is a configured default, and the chart labels it as such.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn blue" href="https://wp6-blue.spohf.fontysvenlo.dev/irrigation">Irrigation</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>b9a69af</code> feat(blue): fused pot-moisture stream and first /irrigation page<br><code>e25da25</code> feat(blue): irrigation weather with fused rain; shared field weather fetch<br><code>51e70f8</code> fix(blue): irrigation spread band no longer bridges data gaps; say soil, not pot<br><code>d87dd00</code> fix(blue): irrigation rain shows both sources, aligned and cleaned; mask frozen soil<br><code>e219a8b</code> feat(blue): per-probe readings on demand; drop irrigation stat tiles; shared year toggle<br><code>e601759</code> feat(blue): watering events on /irrigation, read from the fertigation upload<br><code>917ff4a</code> docs(blue): irrigation research note says peat/root zone, not pot<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>A 7-day soil-moisture forecast, and watering advice</h3>
+        <div class="tags"><span class="pill blue">Blue</span></div>
+        <p>Five model families were tested on past data against "tomorrow looks like today", including machine-learning and pretrained time-series models. The winner is the simplest one that responds correctly to water: a <strong>daily water balance</strong> of the root zone, with rain and irrigation in, crop water use out. A model that "predicts" drier soil after an extra watering fails the test, however accurate it looks otherwise. Chronos-2, a pretrained time-series model, matched its 7-day accuracy but failed exactly that test.</p>
+        <ul>
+          <li><strong>Forecast:</strong> the next 7 days, assuming no watering, drawn with an 80% band. Tested on past data, it beats "same as today" by 12% at 1 day and 20% at 7 days. It passes every check of responding to water and to drought in the right direction. The band currently covers 69% of outcomes, below its 80% target.</li>
+          <li><strong>Advice:</strong> <em>when</em> is the first morning the forecast drops below the trigger level. <em>How much</em> is the amount that brings it back to the target, in mm and in litres per plant. The levels follow the common 33% allowable-depletion rule. The literature and the farm's 2025 practice are in the research note.</li>
+          <li><strong>Only while the crop is active:</strong> a low reading in autumn doesn't mean a thirsty plant. Advice is given only when the 7-day mean soil temperature is at least 12&nbsp;°C and the crop's potential water use is at least 1&nbsp;mm/day. In 2025 that was 6 April – 29 September.</li>
+          <li><strong>The model is fitted offline and committed with the code:</strong> production never trains it (ADR&nbsp;0009), and a test fails if the committed parameters no longer match the code.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn blue" href="https://wp6-blue.spohf.fontysvenlo.dev/irrigation">Forecast &amp; advice</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>2a571a0</code> feat(blue): irrigation model bake-off: daily water balance and rolling-origin backtest<br><code>33630f0</code> feat(blue): 7-day soil-moisture forecast on /irrigation, model shipped in code<br><code>a237881</code> feat(blue): watering advice on /irrigation and a what-if simulator page<br><code>96d8920</code> feat(blue): season replay on the simulator; advise only while the crop is active<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>What-if simulator, from any past day</h3>
+        <div class="tags"><span class="pill blue">Blue</span></div>
+        <p><span class="route">/irrigation/simulator</span> compares a scenario with doing nothing. You can change the rain (a percentage, or a delay), add a dose on a chosen day, and water in the morning or the evening. Pick an earlier day as the starting point and the simulator plays forward from there using the weather that actually followed. It also draws what really happened, with the logged waterings, and says what the advice would have been that day. Every scenario has its own link, so it can be shared.</p>
+        <div class="actions">
+          <a class="btn blue" href="https://wp6-blue.spohf.fontysvenlo.dev/irrigation/simulator">Simulator</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>a237881</code> feat(blue): watering advice on /irrigation and a what-if simulator page<br><code>ad7c687</code> feat(blue): simulator can start from any past day; drop the season replay<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>The model, and every assumption it makes, in one place</h3>
+        <div class="tags"><span class="pill blue">Blue</span></div>
+        <p><span class="route">/irrigation/model</span> shows when the model was fitted and on which data, each fitted parameter with its unit and meaning in plain language, and the test scores. It also includes an <strong>assumption register</strong>: the dose area used to turn litres into mm, the trigger and target levels, the activity checks, the rain-gauge rule, and more. Each assumption says why it was made, what changes if it is wrong, and how to test it. The values are read live from the configuration, so the register can't go out of date. The advice's litre estimate links straight to the assumption it depends on.</p>
+        <div class="actions">
+          <a class="btn blue" href="https://wp6-blue.spohf.fontysvenlo.dev/irrigation/model">Irrigation model</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>9357682</code> feat(blue): /irrigation/model page with an explicit assumption register<br></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== RED: LETSGROW -->
+  <section class="theme">
+    <h2>🟥 LetsGrow is live in Red, and the light model uses it</h2>
+    <p class="theme-sub">Last month this was an open pull request. It is now merged, the history is loaded, and LetsGrow already drives most of the light pages.</p>
+    <div class="hero red">
+      <div class="card">
+        <h3>LetsGrow syncs into Red, with history from February 2023</h3>
+        <div class="tags"><span class="pill red">Red</span><span class="pill shared">Shared</span></div>
+        <p>Tim Riebner's PR #31 was merged on 9 November. Neurath's climate computer (pipes, vents, screens, lamps, irrigation and the weather station) now syncs into Red the same way Blue syncs Yookr. Two things were adjusted after measuring how the data actually arrives:</p>
+        <ul>
+          <li><strong>Freshness:</strong> each day reaches the relay at about 23:45 the <em>next</em> day, so just before a delivery the newest reading is already ~50&nbsp;h old. Sync Status now marks the feed stale after 54&nbsp;h and an outage after 78&nbsp;h. The first guess (36&nbsp;h/60&nbsp;h) would have flagged a healthy feed for ~14 hours a day.</li>
+          <li><strong>History:</strong> the relay's LetsGrow history starts 11 February 2023, not 2024. The backfill covers all of it.</li>
+          <li><strong>Exports:</strong> the nightly CSV export now also covers data that lives only in TimescaleDB (the LetsGrow modules and the manual Sijia uploads). The largest LetsGrow module alone is 8.4&nbsp;M rows, so the export streams it page by page instead of loading it all in memory.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/status">Red sync status</a>
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/explore">Explore &amp; exports</a>
+          <a class="btn" href="https://github.com/spohf/SPoHF-WP6-Twins/pull/31">PR #31 on GitHub</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>06a40c3</code> Merge pull request #31 from riebnertim/feat/red-letsgrow-sync<br><code>a413a73</code> fix(red): judge LetsGrow by its measured delivery, and backfill from 2023<br><code>bf7d5b5</code> feat(red): export TSDB-sourced devices (LetsGrow, Sijia) in the nightly CSV job<br><code>c4c5a66</code> fix(red): stream the TSDB export leg; raise export memory to 2Gi<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>Lamps from the switch, not inferred from light sensors</h3>
+        <div class="tags"><span class="pill red">Red</span></div>
+        <p>LetsGrow switches the lamps, so Red now reads when they ran directly from LetsGrow instead of inferring it from the two PAR sensors. Lamp <em>brightness</em> is still measured from PAR, because it depends on where the canopy sensor hangs.</p>
+        <ul>
+          <li><strong>DLI performance:</strong> it used to apply one lamp schedule to the whole window. Over 21 Oct – 19 Nov 2026 that made the predicted total ~3.2&nbsp;mol/m²/day too low. With the lamps as they actually ran, the gap is −0.6.</li>
+          <li><strong>Lamp forecast:</strong> based on how LetsGrow ran the lamps hour by hour over the last 3 complete days. Lamp-hours error per day fell from 1.91 to 1.40.</li>
+          <li><strong>Lamp calendar:</strong> <span class="route">/dli/lamps</span> now reads lamps <em>and</em> daylight from LetsGrow, because its weather station also measures the sun. The calendar therefore reaches back to February 2023 and isn't affected by the PAR sensors' summer-2026 outage. The weather station's daylight agrees with the roof PAR sensor on 96.9% of hours. Sunny hours with no LetsGrow data are shown as "lamps unknown" instead of "lamps off".</li>
+          <li><strong>Lamp-hours by year:</strong> a new chart under the calendar shows one line per year on a shared Jan–Dec axis, with a running total panel below it that labels each month's hours.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/dli/lamps">Lamp calendar</a>
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/dli/performance">DLI performance</a>
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/dli/forecast">DLI forecast</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>dbe2481</code> feat(red): lamp on/off from LetsGrow on /dli/performance and /dli/lamps<br><code>b810e9f</code> feat(red): forecast the lamps from LetsGrow's recent pattern<br><code>f738ddd</code> refactor(red): drop the stat tiles from /dli/lamps<br><code>ab987b9</code> fix(red): aggregate LetsGrow lamp on-fraction in SQL<br><code>019f718</code> feat(red): mark sunlit hours without LetsGrow as "lamps unknown"<br><code>de351f9</code> feat(red): lamp calendar from LetsGrow, with daily hours by year<br><code>c4ad6e2</code> feat(red): year-to-date totals at each month end on the lamp-hours chart<br><code>2559630</code> feat(red): running totals as their own panel under the lamp-hours chart<br><code>b99a6dc</code> feat(red): label each running-total point with the hours it added<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>DLI model v11: one weather fit × a measured canopy/roof ratio</h3>
+        <div class="tags"><span class="pill red">Red</span></div>
+        <p>The DLI performance total predicted too much light in late winter and spring and too little in autumn. The cause was a single fixed number (0.642) for how much roof light reaches the canopy, while the real ratio runs from ~0.4 in February to 0.7–0.8 in autumn.</p>
+        <ul>
+          <li><strong>One fit instead of two:</strong> the weather forecast now predicts the above-lamp light directly. The old in-between step via the outdoor lux sensor only added error.</li>
+          <li><strong>A measured ratio:</strong> the canopy/roof ratio is the median of the last 14 days, measured against the roof light the model predicted. This also corrects the seasonal error in the weather step. Over 1 Oct 2025 – 22 Nov 2026 the daily error fell from 2.67 to 2.53&nbsp;mol/m²/day, and over Sep–Nov 2026 the average error went from +0.46 to +0.02.</li>
+          <li><strong>Forecast chart:</strong> predictions are drawn hour by hour, with the lamps as their own amber band under the natural light.</li>
+          <li>The model paper has been rewritten for v11 (out-of-fold R²&nbsp;0.950), with two new decision records (ADR&nbsp;0004 and 0005) and a note on where the remaining forecast error comes from. The ratio's 3-day lag costs more than the weather forecast does.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/dli/performance">DLI performance</a>
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/dli/model/">DLI model status</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>54fff00</code> feat(red): DLI model as one weather fit × a measured canopy/roof ratio<br><code>290b824</code> docs(red): DLI model v11 paper, ADRs for LetsGrow lamps and the measured ratio<br><code>52942e0</code> docs(red): where the DLI forecast's error comes from<br><code>6406e3e</code> feat(red): DLI canopy ratio against the predicted roof light<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>Energy page: lamp-hours and a heat-output index, year on year</h3>
+        <div class="tags"><span class="pill red">Red</span><span class="pill shared">Shared</span></div>
+        <p>A new <span class="route">/energy</span> page (with its own card on the home page) compares every LetsGrow year on one Jan–Dec axis. It opens on the year-to-date totals, with the per-day lines in a collapsed section underneath.</p>
+        <ul>
+          <li><strong>Why an index, not heating hours:</strong> LetsGrow has no gas meter and no heating switch, and the pipes run warm about 22–24 hours a day for most of the year. Heating hours therefore stay flat while the cost does not. The index uses the standard pipe heat-transfer relation, (pipe − air)<sup>1.25</sup>, summed over both circuits. It follows gas use but is relative only, and the page explains how it is calculated.</li>
+          <li><strong>Clean data:</strong> a growing pipe that read a flat 150&nbsp;°C for 31 hours in 2024 is left out. 2023 starts unticked, because its data begins in February and its total would look low.</li>
+          <li><strong>Fast:</strong> a cold read of all LetsGrow history took ~85&nbsp;s, longer than the ingress timeout. The page now loads in the background and serves the latest copy in ~0.05&nbsp;s.</li>
+          <li>The year-overlay charts are shared code, so <span class="route">/dli/lamps</span> and <span class="route">/energy</span> draw them the same way.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/energy">Energy</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>39a2a43</code> feat(red): Energy page with lamp-hours and a heat-output index<br><code>479547f</code> fix(red): drop faulty pipe readings from the heat index; hide late-start years<br><code>0129eb9</code> feat(red): Energy page opens on one year-to-date view, per day collapsed<br><code>aa04453</code> fix(red): /energy serves frames loaded in the background<br></div>
+        </details>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Day length on Crop cycles</h3>
+      <div class="tags"><span class="pill red">Red</span></div>
+      <p>A new climate metric on Crop cycles: the hours per day that the canopy sensor sees light, using the same threshold as the DLI history. Days when the sensor was down are left blank instead of being drawn as zero hours.</p>
+      <div class="actions">
+        <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/crop-cycles/">Crop cycles</a>
+      </div>
+      <details class="more"><summary>Commits</summary>
+        <div class="commitlist"><code>0518268</code> feat(red): day length as a crop-cycles climate metric<br></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===================================================================== RED: GREENHOUSE -->
+  <section class="theme">
+    <h2>🏠 The greenhouse in 3D, and the microclimate by height</h2>
+    <p class="theme-sub">A new way to look at Red: the whole house, as LetsGrow ran it, with the per-height sensors inside it.</p>
+    <div class="hero red">
+      <div class="card">
+        <h3>/greenhouse: replay any day in 3D, with its heat balance and advice</h3>
+        <div class="tags"><span class="pill red">Red</span><span class="pill shared">Shared</span></div>
+        <p>A 3D greenhouse replays any LetsGrow day in 15-minute steps. Vents, energy screen, lamps and pipe temperatures are shown as logged. Vapour is drawn from the scale's transpiration, a dial shows the day length, and the one spot where the sensors measure is marked. Clicking a part flies the camera to it and opens its values, its charts for the day and what-ifs (vents, screen, lamps off). Every number opens an explanation of how it is calculated, which LetsGrow values feed it, and the literature behind it.</p>
+        <ul>
+          <li><strong>Behind it:</strong> a heat and vapour balance of the house, calibrated on Red's own data. The part the balance can't explain is shown openly. It also shows crop activity from the substrate scale, rule-based advice in physical units (no prices), and tomorrow's light from the weather forecast.</li>
+          <li><strong>English, German and Dutch:</strong> Red now has a language switch in the menu. This page is the first to be fully translated, and Red's other pages will follow. The mechanism is shared, so any twin can offer languages by supplying its own translations, and tests keep the three languages in sync. Blue and Grey stay in English for now.</li>
+          <li><strong>Lighter on the laptop:</strong> the page now redraws only when something changes. When nothing moves it draws nothing (it used to redraw 60–120 times a second), and each frame draws about half as many triangles as before.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/greenhouse">Greenhouse</a>
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/greenhouse?lang=de">Greenhouse (Deutsch)</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>db44f65</code> feat(red): /greenhouse — the greenhouse in 3D, its heat balance and advice; EN/DE/NL translations<br><code>2c44010</code> chore(red): research scripts behind the greenhouse calibration and rules<br><code>89eca22</code> feat(red): /greenhouse views, vents and references refined<br><code>026185e</code> perf(red): greenhouse draws only when something changes<br><code>ec64e9a</code> fix(shared): language switch sits level in the nav, as one compact pill<br><code>265e3e6</code> fix(shared): keep the nav divider outside the language pill<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>The microclimate as coloured fog among the crop rows</h3>
+        <div class="tags"><span class="pill red">Red</span></div>
+        <p>The multi-height sensor posts are part of the 3D scene. Selecting them switches to <em>microclimate</em> mode: a coloured fog between the two crop rows next to the sensors shows temperature, humidity, CO₂ or light as a cross-section. Values are filled in only between the points that were actually measured. The sensors run days ahead of LetsGrow, so this mode opens on the sensors' newest day and says clearly when LetsGrow hasn't delivered that day yet. Values that weren't logged show "–" instead of 0.</p>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/greenhouse">Greenhouse</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>c120cb3</code> feat(red): greenhouse microclimate cross-section mode<br><code>35b7c21</code> feat(red): microclimate as fog around the sensor rows, entered from the house<br><code>08e9251</code> feat(red): microclimate days ahead of LetsGrow<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>Side section of the wires, with a replay of past days</h3>
+        <div class="tags"><span class="pill red">Red</span></div>
+        <p>Contributed by Pavlov228 (PRs #33, #35 and #38). A new card in the Multi Height section, <span class="route">/multi_height/side-section</span>, shows each wire as a column of sensors from top to bottom, with the space between them filled in for PAR, temperature, humidity or CO₂. A reading of 0 counts as a dead sensor for temperature, humidity and CO₂, but not for PAR, where 0 simply means night.</p>
+        <ul>
+          <li><strong>Replay:</strong> choose a from/to window (up to 14 days) and play it back with a slider. The colour scale stays fixed across the replay, and readings that are too old are greyed out.</li>
+          <li><strong>Faster single-wire view:</strong> the simple greenhouse view used to load the entire wire table on every request. It now fetches only the day on screen.</li>
+        </ul>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/multi_height/side-section">Side section</a>
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/multi_height/single-simple">Simple greenhouse view</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>93169b9</code> Add plan view of multi-height wires with interpolated temperature<br><code>ce2d75f</code> Add side section view, one-line nodes and PAR/temp/humidity/CO2 selector<br><code>217756a</code> Exclude zero readings from interpolation, even node spacing, wire lines<br><code>b782b7f</code> Keep only the side section; address review<br><code>c81e8aa</code> feat(red): replay historic multi-height data in the side section (from/to + slider)<br><code>433eb90</code> Fix of long loading simple greenhouse view<br></div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>Concept demo: WireScout</h3>
+        <div class="tags"><span class="pill red">Red</span></div>
+        <p>A hidden demo, opened by adding <code>?wirescout</code> to the greenhouse address. It shows an alternative to many fixed multi-height sensors: one sensor unit that rides a rail along the row, with a lift that measures at five heights and a camera that tags trusses by ripeness and flags pests or disease. <strong>All readings are synthetic and labelled as such.</strong> The normal page loads none of it.</p>
+        <div class="actions">
+          <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/greenhouse?wirescout">WireScout demo</a>
+        </div>
+        <details class="more"><summary>Commits</summary>
+          <div class="commitlist"><code>ac85d34</code> feat(red): WireScout concept demo on /greenhouse?wirescout<br></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== PLATFORM -->
+  <section class="theme">
+    <h2>⚙️ Platform &amp; architecture (under the hood)</h2>
+    <p class="theme-sub">Alerts that reach people, fixes so nightly jobs don't take the dashboards down, and smaller improvements across all twins.</p>
+    <div class="card">
+      <h3>Alerts go to Discord</h3>
+      <div class="tags"><span class="pill shared">Shared</span></div>
+      <p>Every twin now reports its sync health on <code>/metrics</code>, including Red's LetsGrow feed, using the same verdict the Sync Status page shows. Alerts for out-of-memory kills, a dashboard going down, a sync outage, a stale or failing feed and unreadable metadata go to the project's Discord channel. One-off job failures and info alerts are filtered out. Blue's Yookr feed is now muted, because its soil probes were removed from the field. The sync keeps running and Sync Status still shows the feed.</p>
+      <details class="more"><summary>Commits</summary>
+        <div class="commitlist"><code>0007725</code> feat(alerting): route spohf-system alerts to Discord; shared /metrics per twin<br><code>d776ef8</code> fix(alerting): honor the endpoint label on scraped sync metrics<br><code>8e45c39</code> fix(alerting): discard stock InfoInhibitor marker alert in Discord route<br><code>16da329</code> fix(alerting): mute sync alerts for blue's yookr-data endpoint<br></div>
+      </details>
+    </div>
+    <div class="card">
+      <h3>Heavy work no longer takes the dashboards down</h3>
+      <div class="tags"><span class="pill red">Red</span><span class="pill blue">Blue</span><span class="pill shared">Shared</span></div>
+      <ul>
+        <li><strong>Red's nightly refit:</strong> its memory use crept up a little every night until the pod was killed, roughly every four days, so it now has more room. Separately, the climate refit blocked the server for seconds at a time, so the health check failed and the pod restarted mid-refit. The refit now reads the wire data once and does the heavy work off the main thread.</li>
+        <li><strong>TimescaleDB:</strong> on 7 December a few simultaneous loads of Blue's full soil history used up the database node's memory and took Postgres down. One TimescaleDB setting made a single query use ~1.9&nbsp;GiB instead of ~90&nbsp;MiB. It is now switched off. Simultaneous visitors to the irrigation page share one load, and the database's memory limit sits below the node's, so a runaway query is stopped inside the database container instead of taking down the whole node.</li>
+        <li><strong>Uploads:</strong> clean-up deleted Blue's 2024 measurement workbook while its readings were still in use. A stored file is now kept as long as any reading depends on it.</li>
+        <li><strong>Sync:</strong> a feed that isn't registered for any twin is now rejected. It used to be written into Blue's database by default.</li>
+      </ul>
+      <details class="more"><summary>Commits</summary>
+        <div class="commitlist"><code>5d7ab3c</code> fix(helm): give red room for its nightly refit — 3Gi limit, 1Gi request<br><code>1fcbebb</code> fix(red): climate refit no longer starves the liveness probe<br><code>15ab62f</code> fix(tsdb): stop long-range aggregates from OOM-killing the database<br><code>d3f6e26</code> fix(manual-ingest): never prune a stored file whose upload still owns readings<br><code>ee88279</code> fix(sync): refuse an unregistered endpoint instead of assuming blue<br></div>
+      </details>
+    </div>
+    <div class="card">
+      <h3>A dot on the tab when a new version is deployed</h3>
+      <div class="tags"><span class="pill shared">Shared</span></div>
+      <p>Each build now carries its version number, and open pages check it in the background. When a newer version is deployed, the browser tab's icon gets a dot (in Safari, the page title gets a prefix), so you know to reload.</p>
+      <details class="more"><summary>Commits</summary>
+        <div class="commitlist"><code>cb246a9</code> feat(shared): badge the favicon when a new version is deployed<br><code>0ab2edf</code> chore: empty commit to verify the new-version favicon badge<br><code>715b22d</code> chore: reword version_watch comment (triggers a build to verify the badge)<br></div>
+      </details>
+    </div>
+    <div class="card">
+      <h3>Explore gets its own page, with an Exports tab</h3>
+      <div class="tags"><span class="pill blue">Blue</span><span class="pill red">Red</span><span class="pill shared">Shared</span></div>
+      <p>The home page had to wait for the device, manual-data and export lookups just to show the Explore tables. Those tables now live on their own <span class="route">/explore</span> page, linked from the Dashboard card, so the home page loads faster. A new <strong>Exports</strong> tab lists every device's nightly CSV with its timestamp, including devices hidden from the Devices tab. Also: shared icons, Red's Device Identification (docx) download moved next to "View Status", and the Explore tab text no longer disappears on hover in light mode.</p>
+      <div class="actions">
+        <a class="btn blue" href="https://wp6-blue.spohf.fontysvenlo.dev/explore">Blue explore</a>
+        <a class="btn red" href="https://wp6-red.spohf.fontysvenlo.dev/explore">Red explore</a>
+      </div>
+      <details class="more"><summary>Commits</summary>
+        <div class="commitlist"><code>904c06c</code> feat(shared): move the explorer tables off the homepage onto /explore<br><code>d92d8f0</code> feat(shared): shared icon library; red's docx download sits beside View Status<br><code>8daeddc</code> fix(shared): explore tab text no longer vanishes on hover in light mode<br></div>
+      </details>
+    </div>
+    <div class="card">
+      <h3>Faster CI, and tidier internals</h3>
+      <div class="tags"><span class="pill shared">Shared</span></div>
+      <ul>
+        <li>CI runs lint and unit tests in parallel with the end-to-end tests, and one slow test was cut from 94&nbsp;s to under a second. The check used to take ~5 minutes; it now takes as long as the slower of the two jobs.</li>
+        <li><code>./scripts/check.sh</code> no longer recreates the TimescaleDB container that all local checkouts share, which used to break other developers' work mid-run.</li>
+        <li>Each twin now has one list of which sources are manual uploads, where before there were two that could disagree.</li>
+        <li>The architecture (C4) diagrams have been refreshed: object storage, the LetsGrow sync and the move to the v2 cluster.</li>
+      </ul>
+      <details class="more"><summary>Commits</summary>
+        <div class="commitlist"><code>25b03f9</code> ci: run lint/unit and e2e as parallel jobs; shrink pivot e2e test<br><code>46e5324</code> fix(check): don't recreate the shared TimescaleDB container<br><code>0f33683</code> refactor: one list of manual sources per twin, on TwinConfig<br><code>d94c8dc</code> docs(architecture): refresh C4 diagrams — object storage, LetsGrow sync, v2 cluster<br><code>35b2a41</code> chore: sync script SYNC_START option; ignore local tooling state; docs wording<br><code>8784a05</code> refactor(red): drop the leftover full-frame day resolution in single-simple<br><code>bd14ab6</code> docs(helm): object-store endpoint example drops the retired :4477 port<br></div>
+      </details>
+    </div>
+  </section>
+
+  <footer class="page">
+    <p>Live dashboards: <code>wp6-blue.spohf.fontysvenlo.dev</code> · <code>wp6-red.spohf.fontysvenlo.dev</code> (login required) · <code>wp6-grey.spohf.fontysvenlo.dev</code> (public demo, synthetic data).</p>
+    <p>Generated from <code>git log --since=2026-11-06</code> on <code>main</code> (up to <code>15ab62f</code>, 7 December), merged PRs #31, #33, #35, #37, #38 and #39, and their commit messages. All deep links verified against the live environment.</p>
+  </footer>
+
+</div>
+</body>
+</html>
