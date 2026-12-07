@@ -9,7 +9,9 @@ contributed to it. Forecast, advice and the simulator build on this page.
 
 from __future__ import annotations
 
+import asyncio
 import html
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time
 from typing import Annotated
 
@@ -59,6 +61,9 @@ PAGE_TITLE = "SPoHF Blue - Irrigation"
 #: is stable). Readings arrive every ~20 minutes, so a short cache is fresh
 #: enough and keeps paging between seasons cheap.
 _fused_cache: TTLCache = TTLCache(maxsize=3, ttl=15 * 60)
+#: One load per cache key at a time: a visitor who arrives while it runs
+#: waits for it instead of starting the same whole-history query again.
+_fill_locks: dict[str, asyncio.Lock] = {}
 
 _provider = BlueSensorProvider()
 settings = Settings()
@@ -76,26 +81,33 @@ IRRIGATION_CSS = YEAR_TOGGLE_CSS
 
 
 
+async def _cached[T](key: str, load: Callable[[], Awaitable[T]]) -> T:
+    """The cached value for *key*; on a miss, *load* runs once for all waiters."""
+    cached = _fused_cache.get(key)
+    if cached is not None:
+        return cached
+    async with _fill_locks.setdefault(key, asyncio.Lock()):
+        cached = _fused_cache.get(key)
+        if cached is None:
+            cached = await load()
+            _fused_cache[key] = cached
+    return cached
+
+
 async def irrigation_events() -> pd.DataFrame:
     """Watering events (one per day), cached like the moisture."""
-    cached = _fused_cache.get("events")
-    if cached is None:
-        cached = await load_events(_provider, load_config(), now=datetime.now(UTC))
-        _fused_cache["events"] = cached
-    return cached
+    return await _cached(
+        "events", lambda: load_events(_provider, load_config(), now=datetime.now(UTC)),
+    )
 
 
 async def irrigation_weather() -> IrrigationWeather:
     """Rain (fused gauge/Open-Meteo), ET0 and the forecast, cached like the moisture."""
-    cached = _fused_cache.get("weather")
-    if cached is None:
-        cached = await load_weather(
-            _provider, load_config(),
-            latitude=settings.blue_weather_lat, longitude=settings.blue_weather_lon,
-            today=datetime.now(UTC).date(),
-        )
-        _fused_cache["weather"] = cached
-    return cached
+    return await _cached("weather", lambda: load_weather(
+        _provider, load_config(),
+        latitude=settings.blue_weather_lat, longitude=settings.blue_weather_lon,
+        today=datetime.now(UTC).date(),
+    ))
 
 
 def outlook_frame(
@@ -133,11 +145,9 @@ def local_days_to_utc(frame: pd.DataFrame) -> pd.DataFrame:
 
 async def fused_moisture() -> FusedMoisture:
     """The fused stream over the whole history, cached briefly."""
-    cached = _fused_cache.get("fused")
-    if cached is None:
-        cached = await load_fused(_provider, load_config(), now=datetime.now(UTC))
-        _fused_cache["fused"] = cached
-    return cached
+    return await _cached(
+        "fused", lambda: load_fused(_provider, load_config(), now=datetime.now(UTC)),
+    )
 
 
 def _weather_traces(fig, weather: IrrigationWeather, start: datetime, end: datetime, row: int):

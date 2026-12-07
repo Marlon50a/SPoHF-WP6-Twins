@@ -69,7 +69,9 @@ spec:
               memory: 4Gi
             limits:
               cpu: "4"
-              memory: 8Gi
+              # Below the node's own RAM, so a runaway query is OOM-killed
+              # inside this container instead of starving the whole node.
+              memory: 7Gi
       volumes:
         - name: dshm
           emptyDir:
