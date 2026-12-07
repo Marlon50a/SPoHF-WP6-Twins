@@ -52,12 +52,6 @@ class Settings(BaseSettings):
     # off-cluster.
     blue_retrain_at: str = ""
 
-    # Optional CSV path for farm-wide fertigation events overlay in /chart.
-    # If empty, blue routes use the newest `fertigation_events` manual upload in
-    # the object store (most recent by manual_uploads.uploaded_at), then fall
-    # back to uploads-blue/fertigation/fertigation_events.csv for a dev machine.
-    blue_fertigation_events_csv: str = ""
-
     # Blue farm weather location for GDD modeled-weather lookups
     # via OpenMeteo. Override per-deployment with WP6_BLUE_WEATHER_LAT/LON.
     blue_weather_lat: float = 51.40642

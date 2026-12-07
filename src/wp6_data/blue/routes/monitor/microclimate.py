@@ -1,4 +1,4 @@
-"""GET /monitor/microclimate — Air temperature, humidity, and leaf sensors."""
+"""GET /sensor-monitor/microclimate — Air temperature, humidity, and leaf sensors."""
 
 from datetime import date
 from typing import Annotated

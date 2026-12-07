@@ -3,27 +3,24 @@
 from datetime import date
 from typing import Annotated
 
+import pandas as pd
 import plotly.graph_objects as go
+import structlog
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import HTMLResponse
 from plotly.subplots import make_subplots
 
-from wp6_data.blue import deps
-from wp6_data.blue.fertigation import (
-    load_fertigation_csv,
-    parse_fertigation_event_days,
-)
+from wp6_data.blue.fertigation_events import VOLUME_TAG
 from wp6_data.blue.treatments import (
     load_device_treatment_map,
     treatment_color,
 )
-from wp6_data.config import Settings
-from wp6_data.db import get_pool
 from wp6_data.shared import render_date_filter, render_page, resolve_date_range
 from wp6_data.shared.routes.deps import get_provider
 from wp6_data.shared.twin import SensorDataProvider
 
 router = APIRouter()
+logger = structlog.get_logger()
 
 PAGE_TITLE = "SPoHF Blue - Soil Conditions"
 
@@ -42,27 +39,26 @@ _PANELS = [
 _PH_IDEAL_MIN = 4.2
 _PH_IDEAL_MAX = 5.5
 
-_settings = Settings()
+async def _load_fertigation_event_days(provider: SensorDataProvider) -> list[date]:
+    """Days with a fertigation dose (volume > 0) in any treatment, ascending.
 
-
-async def _fertigation_csv() -> bytes | None:
-    return await load_fertigation_csv(
-        _settings.blue_fertigation_events_csv, deps.UPLOADS_STORE, get_pool(),
-    )
-
-
-async def _load_fertigation_event_days() -> tuple[list[date], tuple[date, date] | None]:
-    """Load global fertigation event dates from CSV (volume > 0 only)."""
-    import csv
-
+    Read from ``readings``, where the ``fertigation_events`` upload lands, like
+    every other manual dataset: the overlay shows what was applied, not what a
+    file on the side says. Unbounded in time because the set is tiny (one row per
+    treatment per event) and the page names the full span when the view misses it.
+    The ingest stamps each event at the day's UTC midnight, hence the UTC date.
+    """
     try:
-        sorted_days = parse_fertigation_event_days(await _fertigation_csv())
-    except (UnicodeError, csv.Error):
-        return [], None
-
-    if not sorted_days:
-        return [], None
-    return sorted_days, (sorted_days[0], sorted_days[-1])
+        df = await provider.fetch_data(sensor_tags=[VOLUME_TAG])
+    except Exception:
+        # No overlay is a state the page already renders; a failed lookup for an
+        # optional layer is not a reason to fail the soil chart.
+        logger.exception("fertigation_overlay_fetch_failed")
+        return []
+    if df.empty:
+        return []
+    dosed = df[df["value"] > 0]
+    return sorted(set(pd.to_datetime(dosed["time"], utc=True).dt.date))
 
 
 def _fertigation_toggle_html(
@@ -77,7 +73,7 @@ def _fertigation_toggle_html(
     hint = (
         "Overlay global fertigation event starts on the soil chart."
         if available
-        else "No fertigation events available (CSV missing or empty)."
+        else "No fertigation events have been uploaded."
     )
     return f"""
         <article class="date-filter" style="margin-top:0.4rem;">
@@ -110,7 +106,7 @@ async def soil_conditions(
 ) -> str:
     """Soil conditions dashboard: temperature, moisture, pH, conductivity."""
     start, end, start_dt, end_dt = resolve_date_range(start, end)
-    fert_days, fert_span = await _load_fertigation_event_days()
+    fert_days = await _load_fertigation_event_days(provider)
     in_view_days = [d for d in fert_days if start <= d <= end]
     show_fert = bool(fert_events and fert_days)
 
@@ -136,11 +132,11 @@ async def soil_conditions(
     )
 
     warning = None
-    if fert_events and fert_days and not in_view_days and fert_span is not None:
+    if fert_events and fert_days and not in_view_days:
         warning = (
             "No fertigation events for the current date range. "
             "Available fertigation dates: "
-            f"{fert_span[0].isoformat()} to {fert_span[1].isoformat()}."
+            f"{fert_days[0].isoformat()} to {fert_days[-1].isoformat()}."
         )
 
     if df.empty:

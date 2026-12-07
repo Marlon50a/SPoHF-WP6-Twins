@@ -1,4 +1,4 @@
-"""GET /monitor/light — PAR and solar radiation chart."""
+"""GET /sensor-monitor/light — PAR and solar radiation chart."""
 
 from datetime import date
 from typing import Annotated

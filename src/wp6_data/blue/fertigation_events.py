@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
@@ -25,6 +26,11 @@ from wp6_data.shared.manual_ingest.parsing import build_report
 
 SOURCE = "fertigation_events"
 
+#: Sensor tags this source writes, one reading each per (treatment, event).
+PROGRAM_TAG = "program_id"
+VOLUME_TAG = "volume_ml_per_plant"
+DURATION_TAG = "duration_min"
+
 EXPECTED_HEADER: tuple[str, ...] = (
     "date",
     "program_id",
@@ -38,6 +44,20 @@ EXPECTED_HEADER: tuple[str, ...] = (
 
 class FertigationEventsParseError(ManualParseError):
     """Fertigation CSV is structurally unparseable (wrong/missing header)."""
+
+
+def _parse_float(raw: str, col: str) -> float | None:
+    """A finite number, ``None`` for an empty cell; ``ValueError`` otherwise."""
+    v = raw.strip()
+    if v == "":
+        return None
+    try:
+        num = float(v)
+    except ValueError as exc:
+        raise ValueError(f"{col}: {raw!r} is not a number") from exc
+    if not math.isfinite(num):
+        raise ValueError(f"{col}: {raw!r} is not a finite number")
+    return num
 
 
 def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]:
@@ -101,18 +121,6 @@ def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]
             total += 1
             continue
 
-        def _parse_float(raw: str, col: str) -> float | None:
-            v = raw.strip()
-            if v == "":
-                return None
-            import math
-            try:
-                num = float(v)
-            except ValueError as exc:
-                raise ValueError(f"{col}: {raw!r} is not a number") from exc
-            if not math.isfinite(num):
-                raise ValueError(f"{col}: {raw!r} is not a finite number")
-            return num
         try:
             program_id = _parse_float(row[1], "program_id")
             volume = _parse_float(row[4], "volume_ml_per_plant")
@@ -138,7 +146,7 @@ def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]
                 Reading(
                     source=SOURCE,
                     device_name=device,
-                    sensor_tag="program_id",
+                    sensor_tag=PROGRAM_TAG,
                     time=ts,
                     value=program_id,
                 )
@@ -148,7 +156,7 @@ def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]
                 Reading(
                     source=SOURCE,
                     device_name=device,
-                    sensor_tag="volume_ml_per_plant",
+                    sensor_tag=VOLUME_TAG,
                     time=ts,
                     value=volume,
                 )
@@ -158,7 +166,7 @@ def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]
                 Reading(
                     source=SOURCE,
                     device_name=device,
-                    sensor_tag="duration_min",
+                    sensor_tag=DURATION_TAG,
                     time=ts,
                     value=duration,
                 )

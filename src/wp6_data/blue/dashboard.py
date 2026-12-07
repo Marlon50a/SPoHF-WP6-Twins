@@ -6,14 +6,12 @@ from wp6_data.blue import deps
 from wp6_data.blue import manual as blue_manual
 from wp6_data.blue.explore import render_fertilization_strategies_tab
 from wp6_data.blue.provider import BlueSensorProvider
-from wp6_data.blue.routes import api as blue_api
 from wp6_data.blue.routes import charts as blue_charts
 from wp6_data.blue.routes import gdd as gdd_route
 from wp6_data.blue.routes import irrigation as irrigation_route
 from wp6_data.blue.routes import irrigation_model, irrigation_simulator, ops
 from wp6_data.blue.routes.monitor import broken_sensors as broken_sensors_monitor
 from wp6_data.blue.routes.monitor import harvest as harvest_monitor
-from wp6_data.blue.routes.monitor import legacy_router as legacy_monitor_router
 from wp6_data.blue.routes.monitor import manual as manual_monitor
 from wp6_data.blue.routes.monitor import mixed_views as mixed_views_monitor
 from wp6_data.blue.routes.monitor import router as monitor_router
@@ -131,14 +129,12 @@ config = TwinConfig(
     ),
     extra_routers=[
         ops.router,
-        blue_api.router,
         blue_charts.router,
         gdd_route.router,
         irrigation_route.router,
         irrigation_simulator.router,
         irrigation_model.router,
         monitor_router,
-        legacy_monitor_router,
         manual_monitor.router,
         harvest_monitor.router,
         mixed_views_monitor.router,
