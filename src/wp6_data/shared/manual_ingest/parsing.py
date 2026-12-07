@@ -18,8 +18,14 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
+from io import BytesIO
+from zipfile import BadZipFile
+
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 from wp6_data.shared.manual_ingest.types import (
+    ManualParseError,
     Reading,
     SkippedRow,
     ValidationReport,
@@ -39,6 +45,39 @@ class DecodedRow:
     device_name: str
     time: datetime
     cells: tuple[tuple[str, float], ...]
+
+
+def read_xlsx_rows(
+    file_bytes: bytes, error: type[ManualParseError], sheet: str | None = None,
+) -> list[tuple]:
+    """All rows of one worksheet (*sheet* by name, else the active one).
+
+    Read-only mode, so a workbook whose other parts are broken (e.g. a dangling
+    drawing reference) still opens. ``reset_dimensions`` because some exports
+    declare a stale ``<dimension ref="A1"/>``, which read-only mode trusts and
+    would yield only the first cell. Without the declared width, rows end at
+    their last stored cell, so every row is padded with ``None`` to the widest
+    row (a trailing blank cell stays addressable). Structural failures raise
+    *error*, the source's own ``parse_error``, so the upload page renders a
+    rejection.
+    """
+    try:
+        wb = load_workbook(BytesIO(file_bytes), read_only=True, data_only=True)
+    except (BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+        raise error(f"not a readable .xlsx file ({exc})") from exc
+    try:
+        if sheet is None:
+            ws = wb.active
+        elif sheet in wb.sheetnames:
+            ws = wb[sheet]
+        else:
+            raise error(f"sheet {sheet!r} not found (sheets: {', '.join(wb.sheetnames)})")
+        ws.reset_dimensions()
+        rows = list(ws.iter_rows(values_only=True))
+    finally:
+        wb.close()
+    width = max((len(r) for r in rows), default=0)
+    return [r + (None,) * (width - len(r)) for r in rows]
 
 
 # A decoder yields exactly one item per *data* row (DecodedRow for a good

@@ -184,6 +184,22 @@ sensor_defaults:
     unit: "min"
     alias: "Duration"
     source: "fertigation_events"
+  # Manual irrigation log: one reading per watering run, at its local start time.
+  irrigation_volume_ml:
+    type: "irrigation"
+    unit: "ml/plant"
+    alias: "Irrigation volume"  # includes the rinse
+    source: "irrigation"
+  irrigation_duration_min:
+    type: "irrigation"
+    unit: "min"
+    alias: "Irrigation duration"  # excludes the rinse
+    source: "irrigation"
+  irrigation_rinse_min:
+    type: "irrigation"
+    unit: "min"
+    alias: "Irrigation rinse"
+    source: "irrigation"
 
 devices:
   "PH2 | 4D25":
@@ -340,6 +356,20 @@ devices:
         intention: "Total insects caught per trap-check round"
       suzukii:
         intention: "Spotted-wing drosophila (D. suzukii) caught per round"
+
+  # Manual source: one device per irrigation program in the farm's irrigation
+  # log. The program waters the whole SPoHF field, not one treatment.
+  "irrigation-spohf":
+    description: "Drip irrigation runs of the SPoHF program (manual upload)"
+    type: "Irrigation program"
+    source: "irrigation"
+    sensors:
+      irrigation_volume_ml:
+        intention: "Water per plant in one run, rinse included"
+      irrigation_duration_min:
+        intention: "Run length, rinse excluded"
+      irrigation_rinse_min:
+        intention: "Rinse after the run"
 
   # long_data models one device per treatment (a plant is a sample on it, not a
   # device — see ADR 0004), so the device set is this fixed list of treatments.

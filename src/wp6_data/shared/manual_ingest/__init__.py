@@ -12,7 +12,7 @@ from wp6_data.shared.manual_ingest.cli import run_ingest
 from wp6_data.shared.manual_ingest.parsing import DecodedRow, bind
 from wp6_data.shared.manual_ingest.routes import make_card, make_source_router
 from wp6_data.shared.manual_ingest.service import ApplyResult, ManualIngestService
-from wp6_data.shared.manual_ingest.source import ManualSource
+from wp6_data.shared.manual_ingest.source import ManualSource, calendar_year_scope
 from wp6_data.shared.manual_ingest.types import (
     ManualParseError,
     Reading,
@@ -30,6 +30,7 @@ __all__ = [
     "SkippedRow",
     "ValidationReport",
     "bind",
+    "calendar_year_scope",
     "make_card",
     "make_source_router",
     "run_ingest",

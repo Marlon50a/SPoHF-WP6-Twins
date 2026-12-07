@@ -17,11 +17,11 @@ from openpyxl import Workbook
 from wp6_data.blue.long_data import (
     SOURCE,
     LongDataParseError,
-    _calendar_year_scope,
     parse,
     plant_nr,
     validate,
 )
+from wp6_data.shared.manual_ingest import calendar_year_scope
 
 # Header shapes for the two layouts (2024 has no Plant_nr).
 H_2024 = ("Date", "Meting", "Treatment", "Value")
@@ -242,6 +242,6 @@ def test_validation_report_facts() -> None:
 
 
 def test_calendar_year_scope_bounds_the_year() -> None:
-    clause, params = _calendar_year_scope((date(2025, 4, 3), date(2025, 9, 3)))
+    clause, params = calendar_year_scope((date(2025, 4, 3), date(2025, 9, 3)))
     assert params == [date(2025, 1, 1), date(2026, 1, 1)]
     assert "time >=" in clause and "time <" in clause

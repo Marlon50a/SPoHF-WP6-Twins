@@ -21,6 +21,7 @@ from psycopg_pool import AsyncConnectionPool
 from wp6_data.blue import deps
 from wp6_data.blue.fertigation_events import FERTIGATION_EVENTS
 from wp6_data.blue.insects import INSECTS
+from wp6_data.blue.irrigation_log import IRRIGATION
 from wp6_data.blue.long_data import LONG_DATA
 from wp6_data.config import Settings
 from wp6_data.db.pool import get_pool
@@ -38,7 +39,7 @@ log = structlog.get_logger()
 
 # Blue's manual sources. A new one = its decoder/descriptor module + an
 # entry here; the rest of this module stays unchanged.
-SOURCES: tuple[ManualSource, ...] = (INSECTS, LONG_DATA, FERTIGATION_EVENTS)
+SOURCES: tuple[ManualSource, ...] = (INSECTS, LONG_DATA, FERTIGATION_EVENTS, IRRIGATION)
 
 
 def _invalidate_blue_caches() -> None:
@@ -149,3 +150,12 @@ def ingest_fertigation_events() -> None:
         FERTIGATION_EVENTS,
         "usage: wp6-blue-ingest-fertigation-events <path-to-csv>",
     )
+
+
+def ingest_irrigation() -> None:
+    """Console-script entry: `wp6-blue-ingest-irrigation <path-to-xlsx>`.
+
+    Ingests one yearly irrigation log; replaces only that file's calendar
+    year(s), so earlier seasons stay intact.
+    """
+    _cli(IRRIGATION, "usage: wp6-blue-ingest-irrigation <path-to-xlsx>")

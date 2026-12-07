@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from wp6_data.blue.local_time import FARM_TZ
 from wp6_data.shared.manual_ingest import (
     DecodedRow,
     ManualParseError,
@@ -34,10 +35,7 @@ SOURCE = "insects"
 # synthetic device. Its human label/location lives in blue metadata.yaml.
 DEVICE_KEY = "insect-trap"
 
-# Timestamps are timezone-naive wall-clock at the farm (the Netherlands).
-# Localise DST-aware and convert to UTC server-side so insect counts share a
-# time axis with the automated sensor data.
-LOCAL_TZ = ZoneInfo("Europe/Amsterdam")
+# Timestamps are timezone-naive wall-clock at the farm (FARM_TZ).
 _UTC = ZoneInfo("UTC")
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -114,7 +112,7 @@ def _decode(file_bytes: bytes) -> Iterator[DecodedRow | SkippedRow]:
                 f"timestamp {ts_raw!r} is not {TIMESTAMP_FORMAT}",
             )
             continue
-        ts_utc = naive.replace(tzinfo=LOCAL_TZ).astimezone(_UTC)
+        ts_utc = naive.replace(tzinfo=FARM_TZ).astimezone(_UTC)
 
         row_cells: list[tuple[str, float]] = []
         error: str | None = None

@@ -22,9 +22,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
-from io import BytesIO
-
-from openpyxl import load_workbook
 
 from wp6_data.blue.treatments import LONG_DATA_TREATMENT_MAP as TREATMENT_MAP
 from wp6_data.shared.manual_ingest import (
@@ -33,8 +30,9 @@ from wp6_data.shared.manual_ingest import (
     Reading,
     SkippedRow,
     ValidationReport,
+    calendar_year_scope,
 )
-from wp6_data.shared.manual_ingest.parsing import build_report
+from wp6_data.shared.manual_ingest.parsing import build_report, read_xlsx_rows
 
 # Categorical value written to blue's manual-ingest `readings` column.
 SOURCE = "long_data"
@@ -186,9 +184,7 @@ def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]
     attempted to store (kept or skipped) — blank and ignored-measure rows are
     dropped as filler, so ``valid_rows == len(readings)``.
     """
-    wb = load_workbook(BytesIO(file_bytes), read_only=True, data_only=True)
-    ws = wb.active
-    rows = ws.iter_rows(values_only=True)
+    rows = iter(read_xlsx_rows(file_bytes, LongDataParseError))
     try:
         header = next(rows)
     except StopIteration:
@@ -267,8 +263,6 @@ def _aggregate(file_bytes: bytes) -> tuple[list[Reading], list[SkippedRow], int]
         total += 1
         samples.append((code, day, sensor_tag, value, plant))
 
-    wb.close()
-
     # Assign the per-(device, date, sensor) sample ordinal: sample i → midnight
     # UTC + i seconds (i ≥ 1, so 00:00:00 stays reserved), i = the plant number
     # when known, else the entry sequence. UTC anchor keeps the calendar date
@@ -302,15 +296,6 @@ def validate(file_bytes: bytes) -> ValidationReport:
     return build_report(file_bytes, readings, skipped, total)
 
 
-def _calendar_year_scope(date_range: tuple[date, date]) -> tuple[str, list]:
-    """Restrict replace/compare to the whole calendar year(s) in the upload, so
-    one ``long_data`` source fed by yearly files replaces only that year."""
-    lo, hi = date_range
-    start = date(lo.year, 1, 1)
-    end = date(hi.year + 1, 1, 1)
-    return " AND time >= %s AND time < %s", [start, end]
-
-
 LONG_DATA = ManualSource(
     slug="long_data",
     categorical_value=SOURCE,
@@ -325,5 +310,5 @@ LONG_DATA = ManualSource(
     parse=parse,
     validate=validate,
     parse_error=LongDataParseError,
-    replace_scope=_calendar_year_scope,
+    replace_scope=calendar_year_scope,
 )

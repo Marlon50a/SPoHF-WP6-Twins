@@ -16,12 +16,12 @@ import pytest
 from wp6_data.blue.insects import (
     DEVICE_KEY,
     EXPECTED_HEADER,
-    LOCAL_TZ,
     SOURCE,
     InsectParseError,
     parse,
     validate,
 )
+from wp6_data.blue.local_time import FARM_TZ
 
 SEED_PATH = Path(__file__).parent / "fixtures" / "insect_seed.csv"
 
@@ -108,7 +108,7 @@ def test_winter_timestamp_converted_from_cet_to_utc():
 def test_local_then_utc_round_trip_matches_zoneinfo():
     csv = _csv_bytes([_header(), "2024-07-15 09:00:00,20,"])
     (reading,) = parse(csv)
-    expected = datetime(2024, 7, 15, 9, 0, tzinfo=LOCAL_TZ).astimezone(UTC)
+    expected = datetime(2024, 7, 15, 9, 0, tzinfo=FARM_TZ).astimezone(UTC)
     assert reading.time == expected
 
 

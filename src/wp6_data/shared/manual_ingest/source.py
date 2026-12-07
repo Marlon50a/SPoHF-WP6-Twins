@@ -20,6 +20,13 @@ from wp6_data.shared.manual_ingest.types import Reading, ValidationReport
 ReplaceScope = Callable[[tuple[date, date]], tuple[str, list]]
 
 
+def calendar_year_scope(date_range: tuple[date, date]) -> tuple[str, list]:
+    """Restrict replace/compare to the whole calendar year(s) in the upload, so
+    a source fed by one file per year replaces only that year."""
+    lo, hi = date_range
+    return " AND time >= %s AND time < %s", [date(lo.year, 1, 1), date(hi.year + 1, 1, 1)]
+
+
 @dataclass(frozen=True)
 class ManualSource:
     """Everything source-specific about one manual-upload source.
