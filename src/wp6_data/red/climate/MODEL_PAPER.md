@@ -97,6 +97,9 @@ Three baselines, all reported per target and per horizon:
 - **reference-as-is** (link 3) — assume the height equals the greenhouse-level
   sensor. If modelling the gradient does not beat ignoring it, link 3 has earned
   nothing.
+- **constant offset** (link 3) — one fixed offset (or ratio) per height, fitted
+  on the same day-block folds as the model, so it is out of fold like the model
+  it is compared with. It is also a model link 3 may choose (§5.7).
 
 Plus a **gradient score**: the H1→H5 profile shape, measured as error on
 `value[h] − value[H1]` and the share of comparisons where the gradient points
@@ -118,22 +121,28 @@ Local wind is not predictable from OpenMeteo's 10 m wind at this site. A stage
 that cannot beat its own mean is noise, and noise handed to link 2 is a feature
 that can only cost it — so it is reported and then excluded.
 
-### Link 2 — greenhouse level (`s2103`), 344 days, 46 excluded
+### Link 2 — greenhouse level (`s2103`), refitted 2026-12-08 (v3)
+
+Until v3, the "46 excluded" this heading carried was true of link 3 only: link 2
+trained on the excluded span (§7.7, issue 084). The table is the v3 refit,
+2025-10-08 → 2026-12-08 with the span dropped. Against the v1 table it replaces,
+it moves for two reasons, a longer record and the fix; §7.7 separates the fix on
+the same rows.
 
 | Target | Horizon | RMSE | R² | vs persistence | vs climatology |
 |---|---|---|---|---|---|
-| temp | +1 h | 1.28 °C | 0.930 | +0.19 | +0.52 |
-| temp | +3 h | 2.95 | 0.631 | +0.23 | −0.10 |
-| temp | +6 h | 3.59 | 0.457 | +0.42 | −0.33 |
-| temp | +12 h | 2.58 | 0.721 | +0.67 | +0.05 |
-| temp | +24 h | 2.43 | 0.750 | +0.05 | +0.10 |
-| temp | +48 h | 2.76 | 0.679 | +0.11 | −0.02 |
-| hum | +1 h | 3.47 % | 0.947 | +0.19 | +0.64 |
-| hum | +12 h | 7.79 | 0.732 | +0.62 | +0.18 |
-| hum | +48 h | 8.94 | 0.648 | +0.18 | +0.07 |
-| co2 | +1 h | 57.7 ppm | 0.679 | +0.04 | +0.21 |
-| co2 | +6 h | 99.9 | 0.040 | +0.23 | −0.36 |
-| co2 | +12 h | 76.4 | 0.439 | +0.44 | −0.04 |
+| temp | +1 h | 1.25 °C | 0.942 | +0.29 | +0.52 |
+| temp | +3 h | 2.26 | 0.809 | +0.47 | +0.13 |
+| temp | +6 h | 2.60 | 0.748 | +0.62 | −0.01 |
+| temp | +12 h | 2.07 | 0.840 | +0.76 | +0.20 |
+| temp | +24 h | 2.03 | 0.846 | +0.21 | +0.21 |
+| temp | +48 h | 2.25 | 0.810 | +0.25 | +0.13 |
+| hum | +1 h | 3.65 % | 0.938 | +0.20 | +0.61 |
+| hum | +12 h | 6.99 | 0.776 | +0.68 | +0.25 |
+| hum | +48 h | 7.14 | 0.764 | +0.32 | +0.23 |
+| co2 | +1 h | 59.6 ppm | 0.639 | +0.05 | +0.18 |
+| co2 | +6 h | 102 | −0.050 | +0.22 | −0.39 |
+| co2 | +12 h | 77.7 | 0.387 | +0.42 | −0.06 |
 
 Read the skill columns, not R². **CO₂ is weak and says so** — it is driven by
 venting, dosing and photosynthesis far more than by weather, and at +3 to +6 h
@@ -145,7 +154,7 @@ at +12 h and then collapses at +24 h. Twelve hours out, the model knows
 something persistence cannot (the day is turning); twenty-four hours out, "same
 time yesterday" is already a strong guess.
 
-Three-hourly horizons through the 12-48 h range resolve that into something
+Three-hourly horizons through the 12-48 h range (the v1 fit) resolve that into something
 sharper than a dip (temperature, skill vs persistence):
 
 | +12 | +15 | +18 | +21 | **+24** | +27 | +30 | +33 | +36 | +42 | **+48** |
@@ -181,6 +190,11 @@ beats a single constant offset per height (+0.44) — its gradient genuinely
 varies through the day. Humidity, CO₂ and PAR are close to a fixed offset or
 ratio; for PAR the hour-varying model is marginally *worse* (−0.02). A constant
 per-height factor would do nearly as well for three of the four.
+
+**Resolved 2026-12-08 (issue 051, item 2):** that last column was scored against
+an in-sample offset, which flattered the offset. Out of fold, no measurement as a
+whole is served as well by a constant offset. A few single heights are, and link
+3 now serves those as one (§5.7).
 
 Gradient scores (profile shape):
 
@@ -245,6 +259,8 @@ better out-of-fold score wins.** Per-height selection beats both fixed options
 on every measurement (temp 0.907, hum 1.855, co2 29.27, par 113.2), and the
 choice re-decides itself on every retrain — so a term that only starts helping
 once the wires have seen a winter switches on without anyone remembering a flag.
+Since issue 051 a third option, a constant offset, is tried as well, and a tie
+goes to the simpler one (§5.7).
 
 What survives of the original caution: the folds are contiguous blocks, so a
 chosen seasonal term has demonstrably generalised *forward in time* within the
@@ -264,6 +280,64 @@ duplicates. All folds here are contiguous blocks of whole calendar days.
 error, not a measurement of one, and it hides the train/serve mismatch where a
 stage learns on measured inputs and is served predicted ones. Link 2 here trains
 on **link 1's predictions**, and no product appears anywhere.
+
+### 5.7 A constant offset may be enough (measured, 2026-12-08)
+
+§4 found humidity, CO₂ and PAR "close to a fixed offset" (issue 051, item 2).
+The plan was to drop the time-of-day terms wherever a constant offset wins or
+ties out of fold. Measuring that turned up a flaw in the baseline first.
+
+**The constant-offset baseline was in-sample.** It was the mean deviation of the
+rows not held out, falling back to every row when there were none. Day-block
+folds hold out every row once, so it was always the mean over every row,
+including the held-out block's own offset. Below, the same link-3 fits (refit
+2026-12-08) are scored against that offset and against one fitted out of fold,
+on the same folds as the model:
+
+| Measurement | Fits | Median skill, in-sample offset | Out-of-fold offset | Losing, in-sample | Out of fold |
+|---|---|---|---|---|---|
+| temp | 15 | +0.42 | +0.42 | 1 | 0 |
+| hum | 15 | +0.06 | +0.07 | 2 | 0 |
+| co2 | 15 | +0.19 | +0.19 | 0 | 0 |
+| par | 15 | +0.07 | +0.10 | 5 | 1 |
+
+The leak was worth 1-6 % of the offset's error, most for PAR, whose offset drifts
+through the summer and is easiest to "predict" from rows that include it.
+
+**No measurement as a whole does as well with an offset,** so a per-measurement
+switch was rejected: the hour terms earn their place at most heights of all
+four. At a few single heights the offset ties or wins: `WS_01_01` humidity
+H2-H4 (within 1 %), and `WS_01_03` PAR H4, where it is 7 % *better*. So the offset
+became a third feature set next to time-of-day and seasonal (§5.4). It is chosen
+per height by the same out-of-fold comparison, and the out-of-fold offset is the
+baseline.
+
+**What "tie" means had to be decided, and it was measured too:**
+
+- *Lowest error wins*, as §5.4 did: rejected. On a synthetic gradient that is a
+  constant plus noise, the seasonal set wins by 0.3 %. That is chance, and the
+  richest set gets the most chances.
+- *One-standard-error rule* (Hastie, Tibshirani & Friedman, *The Elements of
+  Statistical Learning*, 2nd ed., §7.10: the simplest model within one standard
+  error of the best), with the SE of the held-out error across folds: rejected.
+  It moved 26 of 60 heights to an offset, at up to 20 % more RMSE. The five
+  contiguous day blocks differ far more in difficulty (a sunny fortnight, a dull
+  one) than the fits differ from each other, and that shared spread was counted
+  as doubt.
+- *Paired one-standard-error rule*, using the SE of the fold-by-fold **gap**
+  between the two fits: kept. On pure noise it serves an offset in 26 of 30
+  draws, about the 84 % a one-SE rule should give.
+
+Result (refit 2026-12-08): six heights are served as an offset (`WS_01_01`
+humidity H2-H4, `WS_01_03` PAR H4-H5, `WS_01_03` temperature H1), and three
+seasonal fits became time-of-day ones. Mean RMSE per measurement moved by at most
+0.6 % (humidity), and no fit loses to the offset any more. Code:
+`downscale.FEATURE_SETS`, `fitting.held_out_difference_spread`.
+
+This was measured on top of the link-2 fix (§7.7), as planned, but link 3's
+figures did not move with it. Link 3 trains on the *measured* greenhouse-level
+reference, not on link 2's forecast of it. Link 2's error reaches a wire forecast
+only when it is served.
 
 ## 6. Limitations
 
@@ -697,6 +771,17 @@ at 06 and 2.93 at 12 (1.7×), against 2.12 and 4.12 when it is trained on and
 scored on as today's page does. The midday weak point
 is real but about half the size reported, and vent position does not explain what
 remains (§7.6).
+
+**Fixed 2026-12-08 (issue 084, v3).** Link 2 now drops the exclusions in
+`IndoorClimateModel.train`, once, so its fit and its out-of-fold scores see the
+same rows. CO₂ is dropped too, although on the rows above that costs it 1-6 % at
++1 to +6 h. Inside the span, `s2103`'s CO₂ does not follow LetsGrow's greenhouse
+CO₂ (hourly r = −0.09, against +0.80 outside it, 2026-04 → 2026-08), and its mean
+daily range falls from 261 to 96 ppm. A sensor that does not see the house's CO₂
+is the excluded regime, not a CO₂ signal; what keeping it "gains" is a fit to that
+regime. `MODEL_VERSION` 3 forces the refit, because the config, and so the
+fingerprint, did not change. On the v3 refit, temperature +6 h error by hour runs
+from 1.68 °C (07 UTC) to 3.57 (16 UTC), against 2.11 to 5.08 in §7.3's v1 table.
 
 ## 8. Retraining
 
