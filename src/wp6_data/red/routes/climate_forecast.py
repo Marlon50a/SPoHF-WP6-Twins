@@ -57,6 +57,31 @@ def _message_page(body: str) -> str:
 UNCERTAINTY_DETAIL_LIMIT = 6
 
 
+#: Where light at the canopy is predicted better than here: the daily integral.
+DLI_FORECAST_PATH = "/dli/forecast"
+
+
+def _light_pointer(measure: str) -> str:
+    """For PAR, point at the DLI forecast; nothing for the other measurements.
+
+    Instantaneous PAR per height is the weakest link of the chain (MODEL_PAPER
+    §7.1): its error bars dwarf the values. The daily light integral is a
+    better-posed question with its own model, so the page keeps the PAR view but
+    says where the better prediction is.
+    """
+    if measure != "par":
+        return ""
+    return (
+        "<p><strong>For light at the crop, use the "
+        f"<a href='{DLI_FORECAST_PATH}'>DLI forecast</a>.</strong> Light hour by "
+        "hour at each height is the hardest thing this model predicts, so its "
+        "uncertainty here is wide, and the ± shown is a year average: smaller in "
+        "winter, when there is little light to get wrong, and larger in summer. "
+        "The daily light total is a better-posed question, and the DLI page "
+        "predicts it with its own model.</p>"
+    )
+
+
 def _uncertainty_note(spreads: list[tuple[str, float]], unit: str) -> str:
     """State the ± per horizon, or summarise it once the list stops informing.
 
@@ -222,6 +247,7 @@ async def climate_forecast(
         by growth section. Reference: {view.reference_key}.
         Issued {view.issued_at:%Y-%m-%d %H:%M} UTC.</p>
         {controls}
+        {_light_pointer(measure)}
         {render_card(
             f"{MEASUREMENT_LABELS.get(measure, measure)} ahead",
             band + _uncertainty_note(spreads, view.unit) + (

@@ -211,8 +211,15 @@ def _period_error_charts(stats: ClimateModelStats, *, by: str) -> str:
 
 
 def _link2_table(stats: ClimateModelStats) -> str:
-    """Target × horizon, with skill against both baselines in every cell."""
-    headers = ["Target", "Horizon", "RMSE (held out)", "R²", "vs persistence", "vs climatology"]
+    """Target × horizon, with skill against both baselines in every cell.
+
+    Skill leads and RMSE follows: RMSE is absolute and, for PAR, mostly a
+    property of the month (little light in winter, little to get wrong), so a
+    year-average figure misleads in both directions. Skill is relative, and the
+    per-month RMSE has its own card.
+    """
+    headers = ["Target", "Horizon", "vs persistence", "vs climatology",
+               "RMSE (held out, all months)", "R²"]
     rows = []
     for target in stats.targets:
         for horizon in stats.horizons:
@@ -223,24 +230,24 @@ def _link2_table(stats: ClimateModelStats) -> str:
             rows.append([
                 target,
                 f"+{horizon} h",
-                f"{s.holdout_rmse:g}" if s.holdout_rmse is not None else "—",
-                f"{s.holdout_r2:g}" if s.holdout_r2 is not None else "—",
                 _skill_cell(s.skill.get("persistence")),
                 _skill_cell(s.skill.get("climatology")),
+                f"{s.holdout_rmse:g}" if s.holdout_rmse is not None else "—",
+                f"{s.holdout_r2:g}" if s.holdout_r2 is not None else "—",
             ])
     return render_table(headers, rows, group_col=0)
 
 
 def _link3_table(fits: list[HeightFit]) -> str:
     headers = ["Wire", "Measurement", "Height", "Deviation", "Seasonal",
-               "RMSE (held out)", "vs reference", "vs constant offset"]
+               "vs reference", "vs constant offset", "RMSE (held out)"]
     rows = [
         [
             fit.wire, fit.measurement, f"H{fit.height}", fit.mode,
             "yes" if fit.seasonal else "no",
-            f"{fit.stats.holdout_rmse:g}" if fit.stats.holdout_rmse is not None else "—",
             _skill_cell(fit.stats.skill.get("reference")),
             _skill_cell(fit.stats.skill.get("constant_offset")),
+            f"{fit.stats.holdout_rmse:g}" if fit.stats.holdout_rmse is not None else "—",
         ]
         for fit in sorted(fits, key=lambda f: (f.wire, f.measurement, f.height))
     ]

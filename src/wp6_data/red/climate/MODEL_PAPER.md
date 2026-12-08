@@ -522,6 +522,24 @@ Two consequences, both now on the page:
   follow-up rather than swapped in silently, because every recorded figure in
   this paper is absolute.
 
+**Resolved 2026-12-08 (issue 051, item 12): skill is the headline, absolute
+RMSE stays as the detail.** No new measure was invented — skill against
+persistence and climatology is already relative, already computed, and already
+on the page. What changed is the order:
+
+- In both model-page tables, skill now comes first and RMSE after it; link 2's
+  column says "all months", because for PAR a year average misstates every
+  single month.
+- The by-month matrix remains where absolute PAR error is read.
+- The forecast page keeps its ± band in µmol/m²/s (a band has to be in the
+  measurement's unit), but for PAR it now says the figure is a year average,
+  smaller in winter and larger in summer, and points at the DLI forecast for
+  light at the crop (item 9).
+
+This paper's recorded figures stay absolute, as before. They will move once link 2
+stops training on the configured exclusion span (issue 084), so none of them are
+restated here.
+
 ### 7.5 The PAR reference was lamp-contaminated (fixed)
 
 **The defect.** `climate_model.par_reference` was **`s2100-02-par`**, the

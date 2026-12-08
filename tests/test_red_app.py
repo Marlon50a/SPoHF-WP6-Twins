@@ -754,3 +754,14 @@ def test_greenhouse_whatif_rejects_unknown_lamp_settings(client):
     assert client.get("/greenhouse/api/whatif?date=2026-01-14&lamps=dim").status_code == 422
     # the price-driven planner's schedule is not offered: the page has no prices
     assert client.get("/greenhouse/api/whatif?date=2026-01-14&lamps=plan").status_code == 422
+
+
+def test_the_par_forecast_points_at_the_dli_forecast(client):
+    """Plant-level PAR is the chain's weakest link; the page points at a better prediction."""
+    from wp6_data.red.routes.climate_forecast import DLI_FORECAST_PATH, _light_pointer
+
+    assert DLI_FORECAST_PATH in _light_pointer("par")
+    for other in ("temp", "hum", "co2"):
+        assert _light_pointer(other) == ""
+    # ...and the link goes somewhere real.
+    assert DLI_FORECAST_PATH in {getattr(r, "path", None) for r in client.app.routes}
