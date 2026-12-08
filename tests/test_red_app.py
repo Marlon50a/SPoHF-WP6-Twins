@@ -226,6 +226,30 @@ def test_the_config_fingerprint_moves_with_the_config():
     assert load_climate_model(deps._METADATA_PATH).fit_fingerprint() == before
 
 
+def test_an_exclusion_reason_is_prose_not_part_of_the_fingerprint():
+    """Rewording why a span is excluded keeps the model; moving the span refits it."""
+    from datetime import timedelta
+
+    from wp6_data.red import deps
+    from wp6_data.red.climate.config import load_climate_model
+
+    config = load_climate_model(deps._METADATA_PATH)
+    before = config.fit_fingerprint()
+    first = config.exclusions[0]
+
+    reworded = config.model_copy(
+        update={"exclusions": [first.model_copy(update={"reason": "reworded"}),
+                               *config.exclusions[1:]]}
+    )
+    moved = config.model_copy(
+        update={"exclusions": [first.model_copy(update={"end": first.end + timedelta(days=1)}),
+                               *config.exclusions[1:]]}
+    )
+
+    assert reworded.fit_fingerprint() == before
+    assert moved.fit_fingerprint() != before
+
+
 def test_every_writer_of_the_artifact_stamps_it():
     """There are two places that write the pickle, and both must stamp it.
 

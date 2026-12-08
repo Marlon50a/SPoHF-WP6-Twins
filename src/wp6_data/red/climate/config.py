@@ -97,13 +97,18 @@ class ClimateModelConfig(BaseModel):
     def fit_fingerprint(self) -> str:
         """Identifies the configuration a model was fitted under.
 
-        Every field is included, because every field shapes the fit: the
-        training window, the horizons, the lag set, the references, the PAR
-        floor and the exclusions. A model whose fingerprint does not match the config now on disk
+        Every field that shapes the fit is included: the training window, the
+        horizons, the lag set, the references, the PAR floor and the exclusions'
+        dates. A model whose fingerprint does not match the config now on disk
         was fitted to answer a different question, and is refused rather than
         served — see `shared.artifacts`.
+
+        An exclusion's ``reason`` is left out: it is prose explaining the span,
+        and correcting it must not throw away a model fitted on the same data.
         """
-        return fingerprint(self.model_dump(mode="json"))
+        return fingerprint(
+            self.model_dump(mode="json", exclude={"exclusions": {"__all__": {"reason"}}})
+        )
 
     def reference(self, key: str) -> GreenhouseReference:
         """The declared reference named ``key``; raises if it isn't declared."""
