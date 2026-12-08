@@ -441,6 +441,73 @@ summer moved most: May −1.01 → +0.36, Sep +0.92 → +0.02.
   issued then; the archive is the better of the two, so the past-day ratio is
   mildly optimistic.
 
+### 5.10 Does a closed screen explain the bright-day deficit? (tested 2026-12-08 — inconclusive)
+
+**The question.** With the lamps taken from LetsGrow and the *measured* roof light
+standing in for a perfect natural prediction, total DLI still over-predicts in
+late winter and spring (Feb +1.7, Mar +4.8 mol/m²/day), nearly all of it from
+lamp-free hours with the roof above 600 µmol/m²/s. On sunny March middays
+`canopy − roof × ratio` reaches −150 to −260 µmol/m²/s. The suspect is a screen
+closing on bright days.
+
+**What the data allows.** LetsGrow logs `lg_blackout_curtain` and
+`lg_energy_curtain` only from **2026-05-21**, so spring 2026 cannot be checked.
+Summer 2026 can, in principle. Midday (10:00–15:00) the energy screen never
+closed from May to September. The blackout screen did, as a day shade after the
+new crop was planted:
+
+| period | blackout screen at midday | PAR sensors |
+|---|---|---|
+| 16 Jun – 12 Jul | 50–68 % most days, 8:00–18:00 | **dead** (2026 exclusion, `red/metadata.yaml`) |
+| 13 Jul – 7 Aug | partly, 2–21 % hourly mean, ~12 days | representative |
+| from 8 Aug | never | representative |
+
+So the shading that matters fell entirely inside the sensor outage. What is left
+is a weak test on partial closings.
+
+**Method** (`scripts/red_dli_shade_diagnostic.py`, read-only): hourly
+`TOTAL_LIGHT_SENSOR / NATURAL_LIGHT_SENSOR` ratio, restricted to lamp-off hours
+(`lg_assim_light_on`) with the roof above 300 µmol/m²/s. "Closed" means any
+screen position in the hour, because after 12 July the screen only ever closed
+partly. Closed and open are compared **per local hour**, because the hourly
+ratio swings 0.49–0.78 with sun azimuth on its own (`compute_attenuation`); only
+hours with both states count. A second check compares the two states within the
+same day.
+
+**Result**, 13 Jul – 31 Aug 2026, 516 bright lamp-off hours over 49 days (492
+open, 18 closed, 6 below the closed threshold):
+
+| local hour | closed (n) | open (n) | closed − open |
+|---|---|---|---|
+| 12 | 0.579 (4) | 0.682 (42) | −0.103 |
+| 13 | 0.598 (6) | 0.717 (42) | −0.119 |
+| 14 | 0.442 (7) | 0.548 (39) | −0.105 |
+| 15 | 0.442 (1) | 0.514 (45) | −0.072 |
+
+- **Per hour, closed hours read ~0.10 lower** (about 15 % of the open 0.615),
+  in every hour that has both. That is the direction and roughly the size the
+  spring deficit needs.
+- **Within the same day it does not hold:** over the 9 days with both states
+  the median difference is **+0.014**, scattered from −0.39 to +0.30. On those
+  days the open hours sit at other times of day, so this check is confounded by
+  azimuth too; but it gives the per-hour result no support either.
+- **Verdict: not confirmed, not refuted.** 18 partly-closed hours cannot carry
+  it.
+
+**A precondition the test assumes.** A screen can only lower this *ratio* if it
+hangs between the two sensors, above the canopy sensor and below the roof sensor.
+If it is above both, the roof sensor dims with it, the ratio stays put, and the
+spring miss would belong to link 1 instead (the predicted roof overshooting a
+shaded roof sensor). Where the screens sit relative to `NATURAL_LIGHT_SENSOR` is
+not recorded here; ask Neurath before modelling either way.
+
+**Next:** spring 2027 is the real test, the first spring with screen positions
+logged. Rerun the script over Feb–Apr 2027. If the screen explains the deficit,
+the model change is the ratio (or link 1, per the precondition) as a function of
+screen position, with a forecast of the grower closing it on bright days, the
+same "switch on sunlight" shape the lamps follow (§3.4). Nothing changes in the
+model until then.
+
 ## 6. Performance
 
 ### 6.1 Version Evolution
@@ -533,6 +600,9 @@ day-to-day error of OpenMeteo's sun against the greenhouse's own (§7.5).
   would pass straight through (§5.8)
 - The ratio follows the *sensor*, not necessarily the crop: if the crop shades
   the canopy sensor, the predicted canopy DLI is what that sensor would read
+- **Screens are not modelled.** Late winter and spring over-predict on bright
+  days, and a closed screen is the suspect; summer 2026 could not settle it, and
+  spring 2027 is the first testable season (§5.10)
 
 ### 7.4 Lamps
 - **Ahead of now, the forecast assumes the last 3 days repeat.** It does not
