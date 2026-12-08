@@ -68,7 +68,10 @@ from wp6_data.red.fitting import (
 # v2: the lamp model moved from `climate/lamp.py` to `red/lamp.py`. A pickle
 # records a class by module path, so every v1 artifact names a module that no
 # longer exists and cannot be unpickled at all — see `read_artifact`.
-MODEL_VERSION = 2
+# v3: link 2 drops the configured exclusions (issue 084). The config, and so the
+# fingerprint, did not change, so only a version bump makes a v2 artifact, which
+# trained on the excluded span, give way to a refit.
+MODEL_VERSION = 3
 
 # Hourly OpenMeteo variables link 1 calibrates from. Radiation is split into
 # direct and diffuse because they transmit through glass differently — the same
@@ -264,7 +267,16 @@ class IndoorClimateModel:
         ``weather`` is the hourly OpenMeteo frame (a ``datetime`` column plus one
         column per variable). ``outdoor`` and ``indoor`` map a name to a
         ``time, value`` frame, as ``data.sensor_frames`` returns them.
+
+        The configured exclusions are dropped from ``indoor`` here, once, so link
+        2's fit and its out-of-fold scores both see the same rows, as link 3
+        does. The hourly grid then has holes there, so no lag, input or target
+        reaches into an excluded span. Link 1 is untouched: the outdoor station
+        was not what went missing.
         """
+        indoor = {
+            name: self.config.drop_excluded(df) for name, df in indoor.items()
+        }
         weather_hourly = self._weather_frame(weather)
         outdoor_hourly = hourly_frame(
             {f"{OUTDOOR_PREFIX}{name}": df for name, df in outdoor.items()}

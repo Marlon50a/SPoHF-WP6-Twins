@@ -216,6 +216,41 @@ class TestPersistence:
             await IndoorClimateModel(config, "s2103").save(LocalBlobStore(tmp_path), KEY)
 
 
+class TestExclusionsAreHonoured:
+    """Link 2 must drop the configured spans exactly as link 3 does (issue 084)."""
+
+    def test_no_excluded_day_reaches_the_link2_training_matrix(self, config, monkeypatch):
+        from wp6_data.red.climate import model as model_module
+
+        # Shift the synthetic series so it straddles the configured exclusion.
+        first = min(span.start for span in config.exclusions)
+        start = pd.Timestamp(first, tz="UTC") - pd.Timedelta(days=30)
+        weather, outdoor, indoor = _synthetic(hours=24 * 120)
+        shift = start - weather["datetime"].iloc[0]
+        weather["datetime"] += shift
+        for frames in (outdoor, indoor):
+            for df in frames.values():
+                df["time"] += shift
+
+        seen: set = set()
+        real = model_module.build_supervised
+
+        def spy(frame, target, **kwargs):
+            supervised = real(frame, target, **kwargs)
+            seen.update(pd.DatetimeIndex(supervised.time_target).date)
+            # Lag inputs reach back from each target; none may sit in a span either.
+            lags = max(kwargs["lag_hours"]) + kwargs["horizon_hours"]
+            earliest = pd.DatetimeIndex(supervised.time_target) - pd.Timedelta(hours=lags)
+            seen.update(earliest.date)
+            return supervised
+
+        monkeypatch.setattr(model_module, "build_supervised", spy)
+        stats = IndoorClimateModel(config, "s2103").train(weather, outdoor, indoor)
+
+        assert stats.link2, "the usable side still trains"
+        assert not [d for d in seen if config.is_excluded(d)]
+
+
 class TestErrorByHour:
     def test_reports_one_row_per_hour_present(self):
         times = pd.date_range("2026-07-13", periods=48, freq="h", tz="UTC").to_series()
