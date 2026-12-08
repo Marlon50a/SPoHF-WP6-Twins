@@ -214,6 +214,34 @@ def out_of_fold_predictions(
     return predictions, ~np.isnan(predictions)
 
 
+def held_out_difference_spread(
+    actual: np.ndarray,
+    predicted: np.ndarray,
+    other: np.ndarray,
+    days: Sequence[Any],
+    n_splits: int = DEFAULT_CV_FOLDS,
+) -> float:
+    """Standard error of the gap between two fits' held-out RMSEs, fold by fold.
+
+    The yardstick for "these two fits tie": a gap smaller than this is down to
+    which days were held out, not to the model. Paired on purpose. Contiguous
+    day blocks differ a lot in difficulty (a sunny fortnight, a dull one), and
+    both fits share that, so the spread of either error alone would call
+    clearly different fits a tie. Uses the same day blocks as
+    :func:`out_of_fold_predictions`, so pass the rows it predicted, in row order.
+    """
+    actual = np.asarray(actual)
+    predicted, other = np.asarray(predicted), np.asarray(other)
+    gaps = [
+        rmse(actual[test_idx], predicted[test_idx])
+        - rmse(actual[test_idx], other[test_idx])
+        for _, test_idx in time_blocked_splits(days, n_splits)
+    ]
+    if len(gaps) < 2:
+        return 0.0
+    return float(np.std(gaps, ddof=1) / np.sqrt(len(gaps)))
+
+
 def score_holdout(
     stats: StageStats,
     actual: np.ndarray,

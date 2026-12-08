@@ -15,8 +15,11 @@ from wp6_data.red.climate.config import load_climate_model
 from wp6_data.red.climate.downscale import (
     ABSOLUTE_HUMIDITY,
     DIFFERENCE,
+    DIURNAL,
     MAX_PAR_RATIO,
+    OFFSET,
     RATIO,
+    SEASONAL,
     WireDownscaler,
     deviation,
     reconstruct,
@@ -315,13 +318,13 @@ class TestConfigIsHonoured:
         )
 
         fit = stats.fits[0]
-        *_, feature_names, _, seasonal = (
+        *_, feature_names, _, features = (
             None, *model.models[(WIRE, "temp", 1)]
         )
-        assert fit.seasonal is seasonal
+        assert fit.features == features
         # the stored features must match the choice that was recorded
         has_day_of_year = any("day_of_year" in name for name in feature_names)
-        assert has_day_of_year is seasonal
+        assert has_day_of_year is fit.seasonal
 
     def test_a_genuine_seasonal_gradient_is_picked_up(self, config):
         """A deviation that really does vary with the season should win the
@@ -340,6 +343,65 @@ class TestConfigIsHonoured:
         )
 
         assert stats.fits[0].seasonal is True
+
+    def test_a_gradient_with_no_daily_shape_is_served_as_a_fixed_offset(self, config):
+        """Issue 051: where a constant per-height offset predicts held-out days
+        as well as the time-of-day terms, those terms only add variance."""
+        index = _index()
+        hour = index.hour.to_numpy()
+        reference = 22 + 5 * np.sin(2 * np.pi * (hour - 13) / 24)
+
+        # A tie rule is a statistical rule: on noise the richer sets still win
+        # now and then, by chance. Most draws, not every draw.
+        fits = []
+        for seed in range(10):
+            noise = np.random.default_rng(seed).normal(0, 0.3, len(index))
+            stats = WireDownscaler(config, "s2103").train(
+                {"temp": _frame(index, reference)},
+                {(WIRE, "temp"): {"h1": _frame(index, reference - 1.0 + noise)}},
+            )
+            fits.append(stats.fits[0])
+
+        offsets = [fit for fit in fits if fit.features == OFFSET]
+        assert len(offsets) >= 7
+        # The baseline is that same out-of-fold offset, so it scores exactly level.
+        assert all(fit.stats.skill["constant_offset"] == 0.0 for fit in offsets)
+
+    def test_a_daily_gradient_is_not_flattened_to_an_offset(self, config):
+        index = _index()
+        hour = index.hour.to_numpy()
+        reference = 22 + 5 * np.sin(2 * np.pi * (hour - 13) / 24)
+        # two degrees cooler at night, five at midday
+        gradient = -2.0 - 3.0 * np.clip(np.sin(np.pi * (hour - 6) / 12), 0, None)
+
+        model = WireDownscaler(config, "s2103")
+        stats = model.train(
+            {"temp": _frame(index, reference)},
+            {(WIRE, "temp"): {"h1": _frame(index, reference + gradient)}},
+        )
+
+        fit = stats.fits[0]
+        assert fit.features in (DIURNAL, SEASONAL)
+        assert fit.stats.skill["constant_offset"] > 0.5
+
+    def test_the_constant_offset_baseline_is_out_of_fold(self, config):
+        """A mean over every row includes the held-out block's own offset, so
+        an offset that steps once mid-span would look nearly free to predict."""
+        index = _index()
+        hour = index.hour.to_numpy()
+        reference = 22 + 5 * np.sin(2 * np.pi * (hour - 13) / 24)
+        step = np.where(np.arange(len(index)) < len(index) // 2, -1.0, -3.0)
+
+        model = WireDownscaler(config, "s2103")
+        stats = model.train(
+            {"temp": _frame(index, reference)},
+            {(WIRE, "temp"): {"h1": _frame(index, reference + step)}},
+        )
+
+        fit = stats.fits[0]
+        in_sample = float(np.sqrt(np.mean((step - step.mean()) ** 2)))
+        baseline = fit.stats.holdout_rmse / (1 - fit.stats.skill["constant_offset"])
+        assert baseline > in_sample
 
     def test_seasonal_choices_are_reported_per_measurement(self, config):
         index = _index()

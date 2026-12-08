@@ -70,7 +70,9 @@ from wp6_data.red.fitting import (
 # longer exists and cannot be unpickled at all — see `read_artifact`.
 # v3: link 2 drops the configured exclusions (issue 084). The config, and so the
 # fingerprint, did not change, so only a version bump makes a v2 artifact, which
-# trained on the excluded span, give way to a refit.
+# trained on the excluded span, give way to a refit. Link 3 now stores which
+# feature set each height chose rather than a seasonal flag (issue 051), which a
+# v2 artifact cannot be served with either.
 MODEL_VERSION = 3
 
 # Hourly OpenMeteo variables link 1 calibrates from. Radiation is split into

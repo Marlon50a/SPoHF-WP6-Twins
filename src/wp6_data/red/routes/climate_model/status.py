@@ -17,7 +17,13 @@ from wp6_data.red.climate.charts import (
     month_error_chart,
     skill_matrix_chart,
 )
-from wp6_data.red.climate.downscale import DownscaleStats, HeightFit
+from wp6_data.red.climate.downscale import (
+    DIURNAL,
+    OFFSET,
+    SEASONAL,
+    DownscaleStats,
+    HeightFit,
+)
 from wp6_data.red.climate.forecast import UNITS, quantity
 from wp6_data.red.climate.model import ClimateModelStats
 from wp6_data.red.climate.training import TrainedChain, load_chain, mean_skill
@@ -238,13 +244,21 @@ def _link2_table(stats: ClimateModelStats) -> str:
     return render_table(headers, rows, group_col=0)
 
 
+#: How each link-3 feature set reads in the table.
+_FEATURE_LABELS = {
+    OFFSET: "fixed offset",
+    DIURNAL: "time of day",
+    SEASONAL: "time of day + season",
+}
+
+
 def _link3_table(fits: list[HeightFit]) -> str:
-    headers = ["Wire", "Measurement", "Height", "Deviation", "Seasonal",
+    headers = ["Wire", "Measurement", "Height", "Deviation", "Model",
                "vs reference", "vs constant offset", "RMSE (held out)"]
     rows = [
         [
             fit.wire, fit.measurement, f"H{fit.height}", fit.mode,
-            "yes" if fit.seasonal else "no",
+            _FEATURE_LABELS.get(fit.features, fit.features),
             _skill_cell(fit.stats.skill.get("reference")),
             _skill_cell(fit.stats.skill.get("constant_offset")),
             f"{fit.stats.holdout_rmse:g}" if fit.stats.holdout_rmse is not None else "—",
@@ -439,9 +453,11 @@ async def climate_model_status() -> str:
             description=(
                 "Per-height deviation from the greenhouse-level reference, "
                 "with skill against both ignoring the gradient and assuming a "
-                "fixed one. 'Seasonal' is measured per fit rather than "
-                "configured: each height is fitted with and without a "
-                "day-of-year term and the better held-out score wins."
+                "fixed one. 'Model' is chosen per height rather than "
+                "configured: each height is fitted as a fixed offset, with a "
+                "time-of-day term, and with a season term as well, and the "
+                "best held-out score wins. A tie goes to the simpler one, so "
+                "a height chosen as a fixed offset scores zero against it."
             ),
         )}
 

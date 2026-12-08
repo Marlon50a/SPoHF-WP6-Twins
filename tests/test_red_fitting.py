@@ -14,6 +14,7 @@ from wp6_data.red.fitting import (
     climatology_table,
     fit_ridge,
     gradient_error,
+    held_out_difference_spread,
     mae,
     persistence_baseline,
     reference_baseline,
@@ -206,3 +207,27 @@ class TestFitRidge:
         assert stats.holdout_rmse == pytest.approx(rmse(actual, predicted))
         assert stats.holdout_mae == pytest.approx(mae(actual, predicted))
         assert stats.skill["persistence"] > 0
+
+
+class TestHeldOutDifferenceSpread:
+    def test_difficulty_both_fits_share_is_not_spread(self):
+        """Folds of very different difficulty, the same gap on each: no doubt
+        about which fit is better, however much the folds' own errors vary."""
+        days = np.repeat(np.arange(DEFAULT_CV_FOLDS), 24)
+        actual = np.zeros(len(days))
+        difficulty = np.repeat(np.arange(1.0, DEFAULT_CV_FOLDS + 1), 24)
+
+        spread = held_out_difference_spread(actual, difficulty + 0.5, difficulty, days)
+
+        assert spread == pytest.approx(0.0)
+
+    def test_spread_is_the_standard_error_of_the_fold_gaps(self):
+        days = np.repeat(np.arange(DEFAULT_CV_FOLDS), 24)
+        actual = np.zeros(len(days))
+        gap = np.arange(1.0, DEFAULT_CV_FOLDS + 1)
+        other = np.ones(len(days))
+
+        spread = held_out_difference_spread(actual, other + np.repeat(gap, 24), other, days)
+
+        expected = np.std(gap, ddof=1) / np.sqrt(DEFAULT_CV_FOLDS)
+        assert spread == pytest.approx(expected)

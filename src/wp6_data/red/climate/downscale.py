@@ -43,6 +43,7 @@ from wp6_data.red.fitting import (
     StageStats,
     fit_ridge,
     gradient_error,
+    held_out_difference_spread,
     out_of_fold_predictions,
     reference_baseline,
     rmse,
@@ -68,11 +69,23 @@ MIN_HEIGHT_ROWS = 100
 # Ratios beyond this are instrument or occlusion artefacts, not attenuation.
 MAX_PAR_RATIO = 5.0
 
-# Whether a day-of-year term helps is decided per fit, by out-of-fold score,
-# rather than configured. See MODEL_PAPER.md §5.4: on the first real training
-# run it helped PAR at every height (RMSE 136 -> 113) and hurt humidity, so a
-# single global switch would have been wrong either way it was set.
-SEASONAL_OPTIONS: tuple[bool, ...] = (False, True)
+# The feature sets a height fit tries. Which one serves is decided per fit, by
+# out-of-fold score in the measurement's own units, rather than configured:
+#
+# - OFFSET: no features, only a constant per-height offset. It is fitted on the
+#   same folds as the others, so it is also the `constant_offset` baseline
+#   every fit is scored against (MODEL_PAPER §5.7).
+# - DIURNAL: reference level, time of day, and their interaction.
+# - SEASONAL: DIURNAL plus a day-of-year term. See MODEL_PAPER §5.4: on the
+#   first real training run it helped PAR at every height and hurt humidity, so
+#   a single global switch would have been wrong either way it was set.
+#
+# Simplest first. A tie keeps the simpler set, and "tie" means the best set's
+# lead is within one standard error of the fold-by-fold gap between the two
+# (a paired one-standard-error rule): on a pure-noise gradient the richest set
+# otherwise wins by chance, by a fraction of a percent. See MODEL_PAPER §5.7.
+OFFSET, DIURNAL, SEASONAL = "offset", "diurnal", "seasonal"
+FEATURE_SETS: tuple[str, ...] = (OFFSET, DIURNAL, SEASONAL)
 
 
 @dataclass
@@ -84,7 +97,11 @@ class HeightFit:
     height: int
     mode: str
     stats: StageStats
-    seasonal: bool = False
+    features: str = DIURNAL
+
+    @property
+    def seasonal(self) -> bool:
+        return self.features == SEASONAL
 
     @property
     def beats_reference(self) -> bool:
@@ -175,17 +192,22 @@ class WireDownscaler:
         return sorted({w for (w, m, _h) in self.models if m == measurement})
 
     def _features(
-        self, reference: pd.Series, *, seasonal: bool
+        self, reference: pd.Series, *, features: str
     ) -> tuple[np.ndarray, list[str]]:
         """Reference level, time of day, and their interaction.
 
         The interaction is what lets the gradient itself vary through the day —
         a canopy that is two degrees cooler at dawn and five at midday. Without
         it the model could only learn a single constant offset per height, which
-        is exactly the baseline it has to beat.
+        is the ``OFFSET`` set and the baseline the others have to beat.
         """
+        if features == OFFSET:
+            # One all-zero column: the scaler leaves it at zero, so the ridge can
+            # only fit its intercept, the training rows' mean deviation. Sharing
+            # the fit and the folds with the other sets keeps the comparison exact.
+            return np.zeros((len(reference), 1)), [OFFSET]
         encodings = seasonal_columns(
-            pd.DatetimeIndex(reference.index), with_day_of_year=seasonal
+            pd.DatetimeIndex(reference.index), with_day_of_year=features == SEASONAL
         )
         built = {"reference": reference.to_numpy(dtype=float)}
         for column in encodings.columns:
@@ -340,94 +362,78 @@ class WireDownscaler:
         days = np.array([ts.date() for ts in usable.index])
         baseline_reference = reference.to_numpy(dtype=float)
 
-        # Fit with and without a day-of-year term and keep whichever predicts
-        # held-out blocks better *in the measurement's own units*. Which one
-        # wins is not the same for every measurement — see MODEL_PAPER §5.4 —
-        # so a single configured switch would have been wrong either way.
-        best: tuple[float, dict] | None = None
-        for seasonal in SEASONAL_OPTIONS:
-            X, feature_names = self._features(reference, seasonal=seasonal)
+        # Fit every feature set and keep whichever predicts held-out blocks
+        # better *in the measurement's own units*, not in deviation units: a
+        # deviation R² would flatter a model that merely learnt the mean offset.
+        # Every set sees the same days, so the same folds and the same rows.
+        candidates: dict[str, dict] = {}
+        for features in FEATURE_SETS:
+            X, feature_names = self._features(reference, features=features)
             model, scaler, stats = fit_ridge(X, deviations, feature_names, days=days)
             oof, mask = out_of_fold_predictions(X, deviations, feature_names, days)
             if not mask.any():
-                candidate_error = float("inf")
+                error = float("inf")
                 rebuilt = actual = None
             else:
                 rebuilt = reconstruct(oof[mask], reference_values[mask], mode)
                 if mode == ABSOLUTE_HUMIDITY:
                     rebuilt = relative_humidity(height_temp[mask], rebuilt)
                 actual = values[mask]
-                candidate_error = rmse(actual, rebuilt)
-            entry = {
-                "seasonal": seasonal, "model": model, "scaler": scaler,
-                "feature_names": feature_names, "stats": stats,
+                error = rmse(actual, rebuilt)
+            candidates[features] = {
+                "features": features, "model": model, "scaler": scaler,
+                "feature_names": feature_names, "stats": stats, "error": error,
                 "mask": mask, "rebuilt": rebuilt, "actual": actual,
             }
-            if best is None or candidate_error < best[0]:
-                best = (candidate_error, entry)
-
-        assert best is not None
-        chosen = best[1]
+        chosen = self._simplest_tying_the_best(candidates, days)
         stats = chosen["stats"]
         self.models[(wire, measurement, height)] = (
             chosen["model"], chosen["scaler"], chosen["feature_names"], mode,
-            chosen["seasonal"],
+            chosen["features"],
         )
 
         mask = chosen["mask"]
         if not mask.any():
             return HeightFit(
-                wire, measurement, height, mode, stats, seasonal=chosen["seasonal"]
+                wire, measurement, height, mode, stats, features=chosen["features"]
             )
 
         rebuilt, actual = chosen["rebuilt"], chosen["actual"]
-
         baselines = {
             "reference": reference_baseline(baseline_reference[mask]),
-            "constant_offset": reconstruct(
-                np.full(int(mask.sum()), float(np.mean(deviations[~mask]) if (~mask).any()
-                                               else np.mean(deviations))),
-                reference_values[mask], mode,
-            ),
+            # Out of fold, like the fit it is compared with. A mean over every
+            # row would include the held-out block's own offset.
+            "constant_offset": candidates[OFFSET]["rebuilt"],
         }
-        if mode == ABSOLUTE_HUMIDITY:
-            baselines["constant_offset"] = relative_humidity(
-                height_temp[mask], baselines["constant_offset"]
-            )
         score_holdout(stats, actual, rebuilt, baselines)
 
         index = usable.index[mask]
         predicted_wide[height] = pd.Series(rebuilt, index=index)
         actual_wide[height] = pd.Series(actual, index=index)
         return HeightFit(
-            wire, measurement, height, mode, stats, seasonal=chosen["seasonal"]
+            wire, measurement, height, mode, stats, features=chosen["features"]
         )
 
-        # Score in the measurement's own units, not in deviation units: a
-        # deviation R² would flatter a model that merely learnt the mean offset.
-        rebuilt = reconstruct(oof[mask], reference_values[mask], mode)
-        if mode == ABSOLUTE_HUMIDITY:
-            rebuilt = relative_humidity(height_temp[mask], rebuilt)
-        actual = values[mask]
+    @staticmethod
+    def _simplest_tying_the_best(candidates: dict[str, dict], days: np.ndarray) -> dict:
+        """The first candidate (``FEATURE_SETS`` order) that ties the best one.
 
-        baselines = {
-            "reference": reference_baseline(reference.to_numpy(dtype=float)[mask]),
-            "constant_offset": reconstruct(
-                np.full(int(mask.sum()), float(np.mean(deviations[~mask]) if (~mask).any()
-                                               else np.mean(deviations))),
-                reference_values[mask], mode,
-            ),
-        }
-        if mode == ABSOLUTE_HUMIDITY:
-            baselines["constant_offset"] = relative_humidity(
-                height_temp[mask], baselines["constant_offset"]
+        Every candidate saw the same days, so their held-out rows are the same
+        rows and the fold-by-fold gap is a fair paired comparison.
+        """
+        best = min(candidates.values(), key=lambda c: c["error"])
+        if best["rebuilt"] is None:
+            return best
+        mask = best["mask"]
+        for candidate in candidates.values():
+            if candidate is best:
+                return best
+            spread = held_out_difference_spread(
+                best["actual"], candidate["rebuilt"], best["rebuilt"], days[mask]
             )
-        score_holdout(stats, actual, rebuilt, baselines)
-
-        index = usable.index[mask]
-        predicted_wide[height] = pd.Series(rebuilt, index=index)
-        actual_wide[height] = pd.Series(actual, index=index)
-        return HeightFit(wire, measurement, height, mode, stats)
+            if candidate["error"] - best["error"] <= spread:
+                return candidate
+        return best
 
     def predict(
         self, wire: str, measurement: str, height: int,
@@ -445,9 +451,9 @@ class WireDownscaler:
         entry = self.models.get((wire, measurement, height))
         if entry is None:
             raise KeyError(f"no model for {wire} {measurement} h{height}")
-        model, scaler, feature_names, mode, seasonal = entry
+        model, scaler, feature_names, mode, features = entry
 
-        X, _ = self._features(reference, seasonal=seasonal)
+        X, _ = self._features(reference, features=features)
         deviations = model.predict(scaler.transform(X))
 
         base = reference.to_numpy(dtype=float)
