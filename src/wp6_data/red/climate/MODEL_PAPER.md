@@ -474,6 +474,10 @@ It points somewhere specific too: the hours that fail are the hours the
 greenhouse is being actively vented, which is the one input the chain does not
 have (`air vent %` exists for nine dates in a spreadsheet — see the follow-ups).
 
+**Revisited 2026-12-08:** both readings were tested. Vent position does not
+reduce the temperature error (§7.6). About half of the midday swing came from
+link 2 training on the excluded span (§7.7).
+
 ### 7.4 Is the PAR/temperature difference seasonal?
 
 Asked directly, and worth recording because the answer was not the obvious one.
@@ -595,6 +599,86 @@ floor that a day-of-year term could absorb. The chain now predicts a quantity
 weather can actually explain, and says separately what the lamps are assumed to
 add. A change to the lamp plan is not something weather can predict, so the
 forecast page states the level, the hours, and where they came from.
+
+### 7.6 Vent position as an input (measured, 2026-12-08 — rejected for temperature)
+
+§7.3 pointed at venting as the missing input. LetsGrow logs it: `lg_vent_lee` and
+`lg_vent_wind` (%), every 5 minutes since 2023-02 (issue 083), so it was tried
+rather than argued. Script: `scripts/red_climate/vent_backtest.py` (`score`).
+
+Three variants of link 2 on the `s2103` reference, out of fold on day-blocked
+folds, all scored on **the same rows** (≈8,000 hours, 2025-10-08 → 2026-11-22,
+excluded span dropped, see §7.7), so no variant can look better by losing the
+hours where vent data is missing:
+
+- **base** — link 2 as it is;
+- **vent lag** — vent position at *t* and its lags. Servable: LetsGrow is live,
+  so the current vent state is known when the forecast is made;
+- **vent ahead** — vent position at *t + horizon*. Not servable: an oracle, the
+  upper bound of what a perfect vent forecast could add.
+
+RMSE (midday = target hour 09–14 UTC, as in §7.3):
+
+| target | h | base | vent lag | vent ahead | base, midday | lag, midday |
+|---|---|---|---|---|---|---|
+| temp | +3 | 2.22 | 2.30 | 2.38 | 2.37 | 2.35 |
+| temp | +6 | **2.54** | 2.75 | 2.83 | **2.68** | 2.77 |
+| temp | +12 | 2.06 | 2.19 | 2.13 | 2.45 | 2.55 |
+| temp | +24 | 2.04 | 2.24 | 2.12 | 2.44 | 2.55 |
+| hum | +6 | 8.30 | 8.09 | 7.61 | 7.64 | 7.44 |
+| co2 | +3 | 92.2 | **86.5** | 83.9 | 90.7 | 92.8 |
+| co2 | +6 | 103.8 | **94.8** | 91.2 | 95.7 | 98.3 |
+| par | +12 | 187.2 | 182.8 | 171.5 | 326.7 | 313.5 |
+
+**Temperature: vent does not help — it makes every horizon from +3 h worse,
+the oracle included.** The hypothesis of §7.3 is rejected. Consistent with vent
+being the controller's *response* to temperature against its setpoint: the lags
+already carry that information, and vent adds a collinear input whose relation
+to temperature changes with the season (and the crop), which contiguous held-out
+blocks expose.
+
+**CO₂ is the one servable gain**: vent lag cuts +3 h by 6 % and +6 h by 9 %, almost
+all of it at night (+6 h night 106 → 94 ppm); midday gets slightly worse. Open
+vents flush dosed CO₂, so the state of the vents now says something about the
+next hours. **Humidity** gains a little (lag −2.5 % at +6 h). The oracle's PAR and
+humidity gains are not a vent effect to chase: the vents open when the sun comes
+out, so future vent position leaks future sunshine.
+
+The `s2101` reference tells the same story with smaller numbers (temp lag within
+about ±2 % of base; hum +6 h −6 %).
+
+**Not built.** Vent as a link-2 input would buy a CO₂-only gain of 6-9 % at
++3/+6 h, against a new serving dependency on live LetsGrow (which had a nine-day
+outage in Oct-Nov 2026). Decide that on its own merits; the temperature problem
+it was meant to solve is not there to fix.
+
+### 7.7 Link 2 trains on the excluded span (measured, 2026-12-08)
+
+`climate_model.exclusions` is documented as "dated spans no fit may see", but only
+link 3 (`downscale.py`) drops them. Link 2 trains on the 46 days when `s2101` and
+`s2103` read 0.2-1.5 °C of daily range out of the greenhouse. Script:
+`vent_backtest.py exclusions` — two fits, one on everything, one with the span
+dropped, **both scored on the same real-greenhouse rows** (no excluded day at *t*
+or at *t + h*), so the difference is the training data alone:
+
+| target | h | trained with span | span dropped | midday, with | midday, dropped |
+|---|---|---|---|---|---|
+| temp | +3 | 2.45 | **2.26** | 2.76 | **2.39** |
+| temp | +6 | 2.92 | **2.60** | 3.23 | **2.69** |
+| temp | +12 | 2.29 | **2.07** | 2.80 | **2.45** |
+| hum | +12 | 7.15 | 6.99 | 8.13 | 7.09 |
+| par | +6 | 264.6 | **196.7** | 428.1 | **334.1** |
+| co2 | +6 | **96.4** | 101.8 | 97.1 | 95.8 |
+
+Dropping the span improves temperature by 7-11 % (midday 12-17 %) and PAR by up to
+26 %. CO₂ is the one target that gets slightly worse at +3/+6 h (5-6 %): the flat
+regime still looked like CO₂ to the model. **This also re-reads §7.3:** a large
+part of the midday error there came from teaching link 2 on sensors that were not
+in the greenhouse. With the span dropped, temperature +6 h by UTC hour runs 1.68
+at 06 and 2.93 at 12 (1.7×), against 2.12 and 4.12 when it is trained on and
+scored on as today's page does. The midday weak point
+is real but about half the size reported, and vent position does not explain what
+remains (§7.6).
 
 ## 8. Retraining
 
