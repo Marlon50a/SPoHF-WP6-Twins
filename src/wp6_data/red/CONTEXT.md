@@ -96,8 +96,8 @@ A named canopy zone the plant is divided into for the prescriptive view, mapped 
 _Avoid_: equating a growth section with a physical distance, or assuming the order is sensor-confirmed.
 
 **Multi-height wire** (a *wire sensor* device):
-A single physical device on a vertical wire (`WS_01_01`) that measures four **measurement types** at five **heights**, landing in the wide external `wire_sensors` table. Surfaced as five per-height devices typed `wire`. Which wires exist is upstream's `wire_sensor_map` (a wire with an `active` sensor is installed), never inferred from `wire_sensors` — that table keeps rows, even all-NULL ones, for a wire that was retired. Which heights a wire reports is not declared anywhere: a height it never filled simply has no readings. `metadata.yaml` only *describes* wire heights, by pattern.
-_Avoid_: multi-height PAR sensor (the retired PAR-only `s2100-10..15` predecessor).
+A single physical device on a vertical wire (e.g. `WS_01_02`) that measures four **measurement types** at five **heights**, landing in the wide external `wire_sensors` table. Surfaced as five per-height devices typed `wire`. Which wires exist is upstream's `wire_sensor_map` (a wire with an `active` sensor is installed), never inferred from `wire_sensors` — that table keeps rows, even all-NULL ones, for a wire that was retired. Which heights a wire reports is not declared anywhere: a height it never filled simply has no readings. `metadata.yaml` only *describes* wire heights, by pattern.
+_Avoid_: multi-height PAR sensor (the retired PAR-only `s2100-10..15` predecessor; upstream holds rows for `s2100-10..14` only from 2026-04-07 to ~2026-09-08, none since, and red does not declare them).
 
 **Measurement type**:
 One of the four quantities the wire reports — PAR, temperature, humidity, CO₂ — reused as the sensor tags `par`, `temp`, `hum`, `co2`. Each is measured at every **Height**, so the external table indexes them (`par1`…`co25`).
@@ -195,7 +195,7 @@ The predicted value at every **Growth section** of one wire at a single **Horizo
 - A **Growth section** is comparable *across* **Multi-height wires**: the H→section mapping is declared identical on every wire, so H3 on one wire and H3 on another name the same canopy zone. That is what makes a **Wire spread** a reading about the greenhouse rather than an artefact of the model.
 - A **Wire spread** is observed per **Growth section** per metric; a **Consistent offset** is a claim about a whole wire, read off those spreads across every section it reported.
 - A **Risk episode** is a discrete on/off span derived from a risk metric crossing its active threshold; the admin audit lists episodes over a chosen range.
-- The wire **replaced** the retired PAR-only per-height sensors (`s2100-10..15`).
+- The wire **replaced** the retired PAR-only per-height sensors (`s2100-10..15`). They reappeared upstream for one stretch, 2026-04-07 to ~2026-09-08 (`-12` only to 04-15; `-15` never), and have been silent since; nothing in red reads them.
 - **DLI** is derived from **Natural/Total light**, independently of the wire.
 - A **Crop cycle** contains overlapping **Fruit cohorts**, one starting each week.
 - A Sijia measurement attaches to the **Fruit cohort** whose completion week contains

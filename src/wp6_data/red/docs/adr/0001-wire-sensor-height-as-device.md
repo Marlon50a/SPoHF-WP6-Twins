@@ -43,3 +43,11 @@ suffix. This fully replaces the older PAR-only per-height sensors
   hand-kept metadata list had drifted into declaring a wire that was never
   installed (`docs/red/wire-data-coverage.md`). `metadata.yaml` describes wire
   heights by glob pattern only, and a new wire needs no change here at all.
+
+## Note (2026-12-08)
+
+The retired `s2100-10..15` were not gone for good: upstream's `s2100` table holds
+rows for `s2100-10..14` from 2026-04-07 to ~2026-09-08 (`-12` stopped 2026-04-15;
+`-15` has none), and nothing before or since. The decision stands: red never
+declared them and reads only the wire, so their brief return changed nothing here.
+
